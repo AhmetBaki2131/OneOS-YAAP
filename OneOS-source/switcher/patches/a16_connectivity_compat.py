@@ -53,16 +53,41 @@ BUCKET = "Landroid/app/usage/NetworkStats$Bucket;"
 
 def query3(name, ret=STATS):
     def fb(m, src):
-        last = f"{m.group('bp')}{int(m.group('bn')) - 1}"
-        return (f"    invoke-virtual/range {{{m.group('a')} .. {last}}}, {NSM}->{name}(Landroid/net/NetworkTemplate;JJ){ret}\n\n"
+        mgr = m.group('a')
+        bp, bn = m.group('bp'), int(m.group('bn'))
+        flags = f"{bp}{bn}"
+        last = f"{bp}{bn - 1}"
+        # R8-stripped Android 17 builds (One UI 9.5) fold useNetstatsPerQueryFlags() to true and
+        # remove setPollOnOpen(false) altogether. When falling back to Android 16's 3-arg overload
+        # with flags == 0 (no poll), clear poll-on-open directly so One UI 8's NetworkStatsManager
+        # (which defaults to mPollOnOpen=true) does not broadcast NETWORK_STATS_UPDATED in a loop.
+        if mgr.startswith("v") and int(mgr[1:]) < 16 and bp == "v" and bn < 16:
+            poll_off = (f"    if-nez {flags}, :{{TAG}}_p\n\n"
+                        f"    invoke-virtual {{{mgr}, {flags}}}, {NSM}->setPollOnOpen(Z)V\n\n"
+                        f"    :{{TAG}}_p\n")
+        else:
+            if mgr[0] != bp:
+                sys.exit(f"a16_connectivity_compat: {name}: mixed register range {mgr}..{flags} cannot add locals")
+            poll_off = (f"    if-nez {flags}, :{{TAG}}_p\n\n"
+                        f"    move-object/from16 {{NEWREG_HI}}, {mgr}\n\n"
+                        f"    const/16 {{NEWREG_HI2}}, 0x0\n\n"
+                        f"    invoke-virtual/range {{{{NEWREG_HI}} .. {{NEWREG_HI2}}}}, {NSM}->setPollOnOpen(Z)V\n\n"
+                        f"    :{{TAG}}_p\n")
+        return (poll_off +
+                f"    invoke-virtual/range {{{mgr} .. {last}}}, {NSM}->{name}(Landroid/net/NetworkTemplate;JJ){ret}\n\n"
                 f"    move-result-object {m.group('res')}\n")
     return fb
 
 
 def builder(m, src):
+    # The int for Builder(MATCH_WIFI) needs a register of its own. ColorOS 17's StatsPullAtomService (abhera,
+    # coloros22test4 logs-673d188e) keeps the builder and the result in one register (v1): new-instance v1, then
+    # const/4 v1 overwrote it and the verifier rejected the class ("tried to get class from non-reference register
+    # v1"), so system_server died. Then main() gives the method one more local ({NEWREG}).
+    tmp = m.group('tmp') if m.group('tmp') != m.group('res') else "{NEWREG}"
     return (f"    new-instance {m.group('res')}, {NTB}\n\n"
-            f"    const/4 {m.group('tmp')}, 0x4\n\n"
-            f"    invoke-direct {{{m.group('res')}, {m.group('tmp')}}}, {NTB}-><init>(I)V\n")
+            f"    const/4 {tmp}, 0x4\n\n"
+            f"    invoke-direct {{{m.group('res')}, {tmp}}}, {NTB}-><init>(I)V\n")
 
 
 def qos(name):
@@ -103,6 +128,11 @@ SITES = [
                 r"->setTransportType\(I\)" + re.escape(NTB) + r"\n\n    move-result-object (?P<res>" + R + r")\n", re.M), builder, 1),
     ("services", "com/android/server/stats/pull/StatsPullAtomService$$ExternalSyntheticLambda5.smali", query_rx("querySummary"), query3("querySummary"), 1),
     ("services", "com/android/server/stats/pull/StatsPullAtomService$$ExternalSyntheticLambda5.smali", query_rx("queryTaggedSummary"), query3("queryTaggedSummary"), 1),
+    # ColorOS 17 makes these two calls in the method itself, not in a lambda (abhera, coloros22test5 logs-6da0d5ce:
+    # NoSuchMethodError querySummary(NetworkTemplate, long, long, int) killed system_server on android.bg). One UI
+    # 9.5 has none there: 0 or 1.
+    ("services", "com/android/server/stats/pull/StatsPullAtomService.smali", query_rx("querySummary"), query3("querySummary"), (0, 1)),
+    ("services", "com/android/server/stats/pull/StatsPullAtomService.smali", query_rx("queryTaggedSummary"), query3("queryTaggedSummary"), (0, 1)),
     ("services", "com/android/server/net/NetworkPolicyManagerService$Dependencies.smali", query_rx("querySummary"), query3("querySummary"), 1),
     ("services", "com/android/server/net/NetworkPolicyManagerService$Dependencies.smali",
      query_rx("querySummaryForDevice", BUCKET), query3("querySummaryForDevice", BUCKET), 1),
@@ -113,6 +143,22 @@ SITES = [
     ("telephony", "com/android/internal/telephony/data/QosCallbackTracker$1$1.smali", qos_rx("matchesLocalPrefix"), qos("matchesLocalAddress"), 1),
     ("telephony", "com/android/internal/telephony/data/QosCallbackTracker$1$1.smali", qos_rx("matchesRemotePrefix"), qos("matchesRemoteAddress"), 1),
 ]
+
+# Android 17 replaced NetworkStatsManager's manager-wide poll switches (setPollOnOpen/setPollForce) with a flags int on
+# every query, behind the flag useNetstatsPerQueryFlags. One UI 8's module only has the switches; with the flag on, the
+# fallbacks above drop the int (0 = no poll) and the manager's default polls on every open. ColorOS 17 on the S22 Ultra
+# (abhera, coloros22test6 logs-e99d05d4): Wi-Fi on -> NetworkPolicyManagerService's queries polled, each poll
+# broadcast NETWORK_STATS_UPDATED, which queried again: 4 to 95 polls a second for 20 s, then system_server died.
+# The flag read as false at its readers, so each takes its Android 16 path (NetworkPolicyManagerService then calls
+# setPollOnOpen(false)). (jar, smali file, site, replacement, expected count: 0 or 1 where a build may not have it.)
+NSPQ = re.compile(r"^    invoke-static \{\}, Lcom/android/internal/hidden_from_bootclasspath/android/net/platform/flags/Flags;"
+                  r"->useNetstatsPerQueryFlags\(\)Z\n\n    move-result (?P<res>" + R + r")\n", re.M)
+REPLACE = [
+    ("services", "com/android/server/net/NetworkPolicyManagerService$Dependencies.smali", NSPQ, (0, 1)),
+    ("services", "com/android/server/connectivity/MultipathPolicyTracker$MultipathTracker.smali", NSPQ, (0, 1)),
+    ("services", "com/android/server/stats/pull/StatsPullAtomService.smali", NSPQ, (0, 2)),
+]
+
 
 # Which jar a decoded tree is: a class only that jar has.
 KIND = {
@@ -141,6 +187,11 @@ def main():
             continue
         d = find(root, rel)
         if d is None:
+            # ONEOS_A16CC_ABSENT_OK=1 also covers a class the build does not have (ColorOS 17 has no
+            # NetdEventListenerService$2: it makes no L4S call anywhere).
+            if os.environ.get("ONEOS_A16CC_ABSENT_OK") == "1":
+                print(f"a16_connectivity_compat: {rel} not in this {kind} jar, nothing to guard", file=sys.stderr)
+                continue
             sys.exit(f"a16_connectivity_compat: {rel} not in this {kind} jar")
         path = os.path.join(root, d, rel)
         if path not in files:
@@ -150,18 +201,63 @@ def main():
             files[path] = [d, src, 0]
         d, src, n = files[path]
         found = list(rx.finditer(src))
-        if len(found) != want:
+        # ONEOS_A16CC_ABSENT_OK=1 (0.5.51, ColorOS 17's jars for One UI 8): a site that is not there at all is a call
+        # this build does not make (ColorOS's IpConnectivityMetrics has no L4S option), so nothing to guard; any other
+        # count than expected still stops the patch.
+        if len(found) == 0 and os.environ.get("ONEOS_A16CC_ABSENT_OK") == "1":
+            print(f"a16_connectivity_compat: {rel}: no such call in this build, nothing to guard", file=sys.stderr)
+            continue
+        if len(found) not in (want if isinstance(want, tuple) else (want,)):
             sys.exit(f"a16_connectivity_compat: {rel}: {len(found)} sites, expected {want}")
+        if not found:
+            continue
         for m in reversed(found):  # from the last site back, so earlier offsets stay right
             n += 1
             tag = f"oneos_a16cc_{n}"
-            fb = fallback(m, src)
+            fb = fallback(m, src).replace("{TAG}", tag)
+            if "{NEWREG}" in fb or "{NEWREG_HI}" in fb:
+                hi = "{NEWREG_HI}" in fb
+                need = 2 if "{NEWREG_HI2}" in fb else 1
+                limit = 256 if hi else 16
+                start = src.rfind("\n.method ", 0, m.start())
+                lm = re.compile(r"^    \.locals (\d+)$", re.M).search(src, start, m.start())
+                if start < 0 or not lm:
+                    sys.exit(f"a16_connectivity_compat: {rel}: no .locals for a site that needs a free register")
+                k = int(lm.group(1))
+                if k + need > limit:
+                    sys.exit(f"a16_connectivity_compat: {rel}: .locals {k}, no {need} free register(s) below {limit} for the fallback")
+                if hi:
+                    fb = fb.replace("{NEWREG_HI2}", f"v{k + 1}").replace("{NEWREG_HI}", f"v{k}")
+                else:
+                    fb = fb.replace("{NEWREG}", f"v{k}")
+                src = src[:lm.start()] + f"    .locals {k + need}" + src[lm.end():]
+                shift = len(f"    .locals {k + need}") - (lm.end() - lm.start())
+                m = rx.search(src, m.start() + shift)
             end = src.find("\n.end method\n", m.end())
             if end < 0:
                 sys.exit(f"a16_connectivity_compat: {rel}: no .end method after a site")
             src = src[:end + 1] + f"\n    :{tag}_h\n" + fb + f"\n    goto :{tag}_e\n" + src[end + 1:]
             src = (src[:m.start()] + f"    {MARK}\n    :{tag}_s\n" + m.group(0) + f"\n    :{tag}_e\n"
                    f"    .catch {CATCH} {{:{tag}_s .. :{tag}_e}} :{tag}_h\n" + src[m.end():])
+        files[path] = [d, src, n]
+    for site_kind, rel, rx, want in REPLACE:
+        if site_kind != kind:
+            continue
+        d = find(root, rel)
+        if d is None:
+            continue
+        path = os.path.join(root, d, rel)
+        if path not in files:
+            src = open(path).read()
+            if MARK in src:
+                sys.exit(f"a16_connectivity_compat: {rel} already patched")
+            files[path] = [d, src, 0]
+        d, src, n = files[path]
+        found = list(rx.finditer(src))
+        if len(found) not in want:
+            sys.exit(f"a16_connectivity_compat: {rel}: {len(found)} useNetstatsPerQueryFlags reads, expected {want}")
+        for m in reversed(found):
+            src = src[:m.start()] + f"    {MARK} (useNetstatsPerQueryFlags: false)\n    const/4 {m.group('res')}, 0x0\n" + src[m.end():]
         files[path] = [d, src, n]
     for path, (d, src, n) in files.items():
         with open(path, "w") as f:

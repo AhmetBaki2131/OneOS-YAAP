@@ -1,3 +1,0 @@
-OneOS source snapshot: v0.5.50 (fcb9d27)
-Imported for an independent AhmetBaki2131/OneOS-YAAP build.
-Upstream changes are not pulled automatically.

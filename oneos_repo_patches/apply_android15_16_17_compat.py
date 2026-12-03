@@ -33,20 +33,20 @@ def replace_once(content: str, old: str, new: str, label: str) -> str:
 def patch_gates(source: str) -> str:
     source = replace_once(
         source,
-        "val android = android(f, image, profile, images, input.a17OnA16)",
-        "val android = android(f, image, profile, images, input.a17OnA16, switching)",
+        "val android = android(f, image, profile, images, input.a17OnA16, choice?.packageSetId)",
+        "val android = android(f, image, profile, images, input.a17OnA16, choice?.packageSetId, switching)",
         "Android gate call",
     )
     source = replace_once(
         source,
-        "out += Gate(installd(input, image))",
-        "out += Gate(installd(input, image, switching))",
+        "out += Gate(installd(input, image, choice?.packageSetId))",
+        "out += Gate(installd(input, image, choice?.packageSetId, switching))",
         "installd gate call",
     )
     source = replace_once(
         source,
-        "private fun android(f: DeviceFacts, image: ImageRef?, profile: PhoneProfile?, images: List<ImageRef>, a17OnA16: Boolean = false): Finding {",
-        "private fun android(f: DeviceFacts, image: ImageRef?, profile: PhoneProfile?, images: List<ImageRef>, a17OnA16: Boolean = false, switching: Boolean = false): Finding {",
+        "private fun android(f: DeviceFacts, image: ImageRef?, profile: PhoneProfile?, images: List<ImageRef>, a17OnA16: Boolean = false, setId: String? = null): Finding {",
+        "private fun android(f: DeviceFacts, image: ImageRef?, profile: PhoneProfile?, images: List<ImageRef>, a17OnA16: Boolean = false, setId: String? = null, switching: Boolean = false): Finding {",
         "Android gate signature",
     )
     source = replace_once(
@@ -74,10 +74,10 @@ def patch_gates(source: str) -> str:
             // Another system of this phone in the tester build: it needs One UI's own Android version.""",
         "Android 15/16/17 preparation policy",
     )
-    start = source.index("    private fun installd(input: GateInput, image: ImageRef? = null): Finding {")
+    start = source.index("    private fun installd(input: GateInput, image: ImageRef? = null, setId: String? = null): Finding {")
     end = source.index("    private fun oldSwitcher(", start)
     old = source[start:end]
-    new = """    private fun installd(input: GateInput, image: ImageRef? = null, switching: Boolean): Finding {
+    new = """    private fun installd(input: GateInput, image: ImageRef? = null, setId: String? = null, switching: Boolean = false): Finding {
         // Check the HOST API, never the guest API. SDK 36 guests (OxygenOS 16) on SDK 37 hosts
         // are bridged via YaapInstalldDexPatcher (20 code remaps + getAppSize/getUserSize Parcel bridge),
         // and One UI 9.5 (SDK 37, RUNTIME_CODES) on SDK 36 hosts is allowed when input.a17OnA16 is enabled.

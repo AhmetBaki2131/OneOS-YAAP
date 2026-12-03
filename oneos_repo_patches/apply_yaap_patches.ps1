@@ -234,10 +234,12 @@ Replace-Exact "app-android\core\model\src\main\kotlin\com\fahadali\oneos\core\mo
 
 Replace-Exact "app-android\core\model\src\main\kotlin\com\fahadali\oneos\core\model\Profiles.kt" `
 @'
-        S26_FE, S_PLUS_8450, TAB_S9, TAB_S10_FE, TAB_S10_FE_WIFI, TAB_S12_ULTRA, TAB_S9_FE_PLUS, TAB_S9_FE, TAB_S9_FE_5G, TAB_S9_ULTRA, TAB_S11, TAB_S11_ULTRA,
+        S_8750_JP,
+    )
 '@ `
 @'
-        S26_FE, S_PLUS_8450, TAB_S9, TAB_S10_FE, TAB_S10_FE_WIFI, TAB_S12_ULTRA, TAB_S9_FE_PLUS, TAB_S9_FE, TAB_S9_FE_5G, TAB_S9_ULTRA, TAB_S11, TAB_S11_ULTRA, A05, A05M,
+        S_8750_JP, A05, A05M,
+    )
 '@ "Profiles.kt STABLE list"
 
 # 3b. Some custom ROM property services return an empty SoC to normal apps even
@@ -263,12 +265,12 @@ Replace-Exact "app-android\core\model\src\main\kotlin\com\fahadali\oneos\core\mo
 Replace-Exact "app-android\core\model\src\main\kotlin\com\fahadali\oneos\core\model\ApkSeries.kt" `
 @'
             // 0.5.41: the Galaxy Tabs (OxygenOS 17 for tablets, testing).
-            Profiles.ID_TAB_S9, Profiles.ID_TAB_S10_FE, Profiles.ID_TAB_S10_FE_WIFI, Profiles.ID_TAB_S12_ULTRA, Profiles.ID_TAB_S9_FE_PLUS, Profiles.ID_TAB_S9_FE, Profiles.ID_TAB_S9_FE_5G, Profiles.ID_TAB_S9_ULTRA, Profiles.ID_TAB_S11, Profiles.ID_TAB_S11_ULTRA,
+            Profiles.ID_TAB_S9, Profiles.ID_TAB_S10_FE, Profiles.ID_TAB_S10_FE_WIFI, Profiles.ID_TAB_S10_FE_PLUS_WIFI, Profiles.ID_TAB_S12_ULTRA, Profiles.ID_TAB_S9_FE_PLUS, Profiles.ID_TAB_S9_FE, Profiles.ID_TAB_S9_FE_5G, Profiles.ID_TAB_S9_ULTRA, Profiles.ID_TAB_S11, Profiles.ID_TAB_S11_ULTRA,
         ),
 '@ `
 @'
             // 0.5.41: the Galaxy Tabs (OxygenOS 17 for tablets, testing).
-            Profiles.ID_TAB_S9, Profiles.ID_TAB_S10_FE, Profiles.ID_TAB_S10_FE_WIFI, Profiles.ID_TAB_S12_ULTRA, Profiles.ID_TAB_S9_FE_PLUS, Profiles.ID_TAB_S9_FE, Profiles.ID_TAB_S9_FE_5G, Profiles.ID_TAB_S9_ULTRA, Profiles.ID_TAB_S11, Profiles.ID_TAB_S11_ULTRA,
+            Profiles.ID_TAB_S9, Profiles.ID_TAB_S10_FE, Profiles.ID_TAB_S10_FE_WIFI, Profiles.ID_TAB_S10_FE_PLUS_WIFI, Profiles.ID_TAB_S12_ULTRA, Profiles.ID_TAB_S9_FE_PLUS, Profiles.ID_TAB_S9_FE, Profiles.ID_TAB_S9_FE_5G, Profiles.ID_TAB_S9_ULTRA, Profiles.ID_TAB_S11, Profiles.ID_TAB_S11_ULTRA,
             Profiles.ID_A05, Profiles.ID_A05M,
         ),
 '@ "ApkSeries.kt A05"
@@ -1043,10 +1045,10 @@ Replace-Exact "switcher\assets\guest_prepare.sh" `
 
 Replace-Exact "switcher\assets\guest_prepare.sh" `
 @'
- || [ -d "$GUEST_SYSTEM_EXT/app/Aperture" ] || [ "$SAMCAM" = 1 ]; }; then
+ || [ -d "$GUEST_SYSTEM_EXT/app/Aperture" ] || [ "$SAMCAM" = 1 ] || [ "$A17_ON_A16" = 1 ]; }; then
 '@ `
 @'
- || [ -d "$GUEST_SYSTEM_EXT/app/Aperture" ] || [ "$SAMCAM" = 1 ] || [ -f /system/priv-app/WingCam-N28/WingCam-N28.apk ]; }; then
+ || [ -d "$GUEST_SYSTEM_EXT/app/Aperture" ] || [ "$SAMCAM" = 1 ] || [ "$A17_ON_A16" = 1 ] || [ -f /system/priv-app/WingCam-N28/WingCam-N28.apk ]; }; then
 '@ "guest_prepare.sh hide OplusCamera with WingCam"
 
 # 19B/19D: ColorOS lite hide list additions, keep cellular plugins, stage WingCam as a system app.
@@ -1215,6 +1217,21 @@ Replace-Exact "switcher\assets\oneos_switch.sh" `
             $BB nsenter -t \$PID -m /system/bin/sh /data/oneos_genv.sh /system/bin/svc power stayon true 2>/dev/null
             ( $BB sh $STAGE/oneos_fixes.sh \$PID >> $STAGE/oneos_fixes.log 2>&1 & )
 '@ "oneos_switch.sh launch fixes script"
+
+Replace-Exact "app-android\app\src\full\AndroidManifest.xml" `
+@'
+        <activity
+            android:name=".ui.AdvancedActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.MainActivity" />
+'@ `
+@'
+        <activity
+            android:name=".ui.AdvancedActivity"
+            android:exported="false"
+            android:hardwareAccelerated="false"
+            android:parentActivityName=".ui.MainActivity" />
+'@ "AndroidManifest.xml AdvancedActivity disable HWUI crash on AOSP Mali"
 
 Write-Host "Done."
 

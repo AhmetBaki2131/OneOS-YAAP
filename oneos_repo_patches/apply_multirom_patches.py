@@ -73,8 +73,8 @@ fi
     # SAMCAM also exists on custom-ROM hosts. Only use it to replace the Oplus
     # camera on a real One UI host; ColorOS otherwise keeps its native camera.
     edit(prepare,
-         '[ "$SAMCAM" = 1 ] || { [ "${ONEOS_GUEST_WINGCAM:-0}" = 1 ] && [ -f /system/priv-app/WingCam-N28/WingCam-N28.apk ]; }',
-         '{ [ "$SAMCAM" = 1 ] && [ -f /system/priv-app/imsservice/imsservice.apk ]; } || { [ "${ONEOS_GUEST_WINGCAM:-0}" = 1 ] && [ -f /system/priv-app/WingCam-N28/WingCam-N28.apk ]; }')
+         '[ "$SAMCAM" = 1 ] || [ "$A17_ON_A16" = 1 ] || { [ "${ONEOS_GUEST_WINGCAM:-0}" = 1 ] && [ -f /system/priv-app/WingCam-N28/WingCam-N28.apk ]; }',
+         '{ [ "$SAMCAM" = 1 ] && [ -f /system/priv-app/imsservice/imsservice.apk ]; } || [ "$A17_ON_A16" = 1 ] || { [ "${ONEOS_GUEST_WINGCAM:-0}" = 1 ] && [ -f /system/priv-app/WingCam-N28/WingCam-N28.apk ]; }')
     edit(prepare, '''    # A copy installed from /data would shadow the system app.
     rm -rf "$STAGE"/data/app/*/com.sec.android.app.camera-* 2>/dev/null''',
          '''    # Preserve installed user cameras and Android's normal update precedence.''')

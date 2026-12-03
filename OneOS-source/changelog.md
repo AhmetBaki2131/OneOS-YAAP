@@ -801,6 +801,84 @@ battery drain fixed.**
   HyperOS files: HyperOS started its status bar and home screen before OneOS's sizes were on. Both now restart once
   when that happens.
 
+New in 0.5.56: **Evolution X 12.4 (Android 17)** on the Galaxy A36 and, untested, next to PixelOS on every bar phone that has it.
+- **Evolution X**: its own fingerprint on every phone (enrolled in Evolution X, One UI's are left alone; tested on the
+  A36's optical sensor, ultrasonic and side-key sensors untested), face unlock, Samsung Camera, calls, SMS and VoLTE,
+  Google services, the phone's own name, codename, picture and maintainer in About > Model (no Support button), AOD at
+  Evolution X's own brightness slider and straight to AOD on the power key, lift to wake, the fingerprint animation
+  centred on the sensor, the phone's rounded corners and brightness range, Restart SystemUI that no longer ends the
+  session, its own card and artwork on the Systems screen, and its Dolby app hidden (it crashed on a Galaxy; Dolby
+  stays in OneOS Sound effects).
+- **Wi-Fi and mobile data on One UI 9.5 phones** (S26 series, phones updated to One UI 9.5) in every system: sockets
+  failed to connect.
+- **Charging as fast as One UI with the screen off**: the battery driver now learns when the system's screen is off.
+- **Status bar right from the first frame** after every start (it took about 20 s and a SystemUI restart), and the
+  wallpaper no longer resets to the default.
+- **Smoother and lighter screen**: the Pixel-based systems switch between 60 Hz on a still screen and 120 Hz on touch
+  (also on phones with an in-display fingerprint sensor), and your refresh-rate setting is kept.
+- **Sound**: no more missing sound after a soft restart (for example after changing the animation level in ColorOS);
+  AAC Bluetooth earbuds play on Exynos phones (connected, no sound before); One UI as a system no longer crash-loops its
+  audio at boot.
+- **Galaxy S23 series, Z Fold5/Flip5 and Tab S9** (Snapdragon 8 Gen 2): voice wake-up off in the guest, which froze the
+  screen and panicked the phone at screen off; Bixby voice wake-up off on the Snapdragon S22 family too.
+- **LineageOS family**: a reboot from inside the system no longer runs the phone's whole shutdown (One UI failed after
+  the return).
+- **Tablets**: the Galaxy Tab S12 Ultra's screen is the right way round, every Galaxy Tab gets One UI 9.5's tablet
+  identity (pull request by Nessuno6), and the **Galaxy Tab S10 FE+ Wi-Fi** is new (untested).
+- **One UI 8 phones**: no more network-stats loop in Android 17 systems (pull request by nafta121).
+- **Battery**: the network watcher no longer runs every 10 s with the screen off, and Exynos phones no longer log
+  SurfaceFlinger colour-mode errors many times a second.
+- **Setup**: a failed setup now shows its reason on the failed step and sends it with the next report; an update that
+  did not finish keeps the system's data.
+- No more "Update" prompt after every return to One UI, the fingerprint circle no longer stays lit in One UI after a
+  return, and the screen goes off while charging as set.
+- Lift to wake in the AOSP-based systems through Samsung's pick-up sensor (tested in Evolution X).
+- Untested on a phone: Evolution X on phones other than the A36, the One UI 9.5 network fix, the tablets.
+
+New in 0.5.55: **Infinity-X, LineageOS and PixelOS start again on One UI 9.5 phones.**
+- **Infinity-X, LineageOS and PixelOS** start again on phones with One UI 9.5 (Galaxy S26 series, Z Fold8, phones updated
+  to One UI 9.5): since 0.5.51 they stopped on the boot logo and went back to One UI.
+- **Face and fingerprint setup in LineageOS** no longer fails (also in the first setup).
+- **One UI 9.5 on the Galaxy S26 Ultra**: Bixby voice wake-up off, as on the S25 Ultra (testing).
+- A rare OneOS app crash when leaving the systems screen is fixed.
+
+New in 0.5.54: **more systems on the Z Fold5 and Z Flip5.**
+- **Galaxy Z Fold5**: HyperOS (both builds) and Nothing OS (untested).
+- **Galaxy Z Flip5**: Nothing OS, OxygenOS 16 and PixelOS (untested; main screen).
+- **ColorOS on the Galaxy S22 series (One UI 8)** no longer goes back to One UI about a minute in (testing).
+
+New in 0.5.53: **Infinity-X screen lock, Bring apps no longer fills storage.**
+- **Infinity-X screen lock**: a PIN, pattern or password set in Infinity-X works (kept inside Infinity-X), which also lets
+  its fingerprint unlock work (testing).
+- **Bring apps** no longer piles up copies of an app that keeps failing to install (an A35 lost over 50 GB to repeated
+  Samsung Notes copies); copies moved aside are cleared at every switch.
+- Session reports say when Full session logs were off.
+
+New in 0.5.52: **fingerprint in Infinity-X and LineageOS, ColorOS fingerprint icon on QHD phones.**
+- **Fingerprint unlock in Infinity-X and LineageOS** with One UI's own fingerprints, and a fingerprint ring on the
+  Infinity-X lock screen placed from the phone's sensor (vdcoolok's work, pull request #152) (testing).
+- **ColorOS fingerprint icon** on the S25 Ultra and other QHD phones with One UI at FHD+ now sits on the sensor: the
+  other system runs the whole panel, and the icon was placed for One UI's resolution (testing).
+- Samsung Camera through bound copies on the older-kernel phones (S22 series, S23 FE, A25, A33, A53) is off again:
+  it stopped ColorOS from starting on the S22s.
+- Session reports record where /data's space goes.
+
+New in 0.5.51: **smoother sessions with full logs, S26 black screen, ColorOS fingerprint wave.**
+- **Less heat and lag with full logs on**: full session logs record the first 10 minutes of a session, then stop;
+  **Record full logs from now** in the other system's OneOS app records until the return. With Full session logs off,
+  the background CPU sampler and sound log are skipped too.
+- **Galaxy S26 series: black screen fixed** on PixelOS and the other systems that got the 0.5.49 camera change (testing).
+- **ColorOS 17 fingerprint wave on ultrasonic sensors** (S25 Ultra and others), vdcoolok's work from pull request #152:
+  the icon at once at the wake, the wave over home after the unlock, no dark dim layer in the unlock (testing).
+- **Samsung Camera on the Galaxy S22 series, S23 FE, A25, A33 and A53** in the other systems: their kernel refused the
+  layer that adds it, so it never installed (testing).
+- Snapdragon phones (S24 Ultra): no sound for the rest of a session after Hey Google crashed the audio DSP; OneOS now
+  turns Hey Google listening off when it happens (testing).
+- Galaxy S22 Ultra (Exynos), One UI 9.5: the voice wake-up guard runs at every start (testing).
+- New phone: the au Galaxy S25 (SCG31), with the Galaxy S25's systems (untested).
+- OriginOS camera on the Z Fold5, HeyTap store stopped in the background on ColorOS and OxygenOS, a power-off request
+  with the screen off returns to One UI, and apps reinstalled after Bring apps no longer crash (testing).
+
 New in 0.5.50: **S22 Ultra (Exynos) One UI 9.5 setup, OriginOS camera on the Z Fold5.**
 - **Galaxy S22 Ultra (Exynos) with One UI 9.5 now starts** (the 0.5.49 fix worked), and no longer restarts the
   phone during setup: Google's "Hey Google" crashed the Exynos 2200 voice wake-up chip until the whole phone reset.
