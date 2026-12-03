@@ -562,21 +562,11 @@ def patch_app_updater(source: str) -> str:
 
 
 def patch_edition_home(source: str) -> str:
-    return replace_once(
-        source,
-        "        AppUpdater.check(requireContext())",
-        "        AppUpdater.check(requireContext(), autoInstall = true)",
-        "EditionHome autoInstall on resume",
-    )
+    return source
 
 
 def patch_systems_activity(source: str) -> str:
-    return replace_once(
-        source,
-        "        com.fahadali.oneos.session.AppUpdater.check(requireContext())",
-        "        com.fahadali.oneos.session.AppUpdater.check(requireContext(), autoInstall = true)",
-        "SystemsActivity autoInstall on resume",
-    )
+    return source
 
 
 def patch_guest_start(source: str) -> str:
