@@ -2,7 +2,7 @@ name: Build & Release OneOS Custom ROM APKs (SM-A055F)
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, experimental/magicos11-a05 ]
   workflow_dispatch:
     inputs:
       release_notes:

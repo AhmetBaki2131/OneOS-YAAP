@@ -1,0 +1,87 @@
+# MagicOS 11 on Galaxy A05 — Experimental
+
+6 Aralık 2026 itibarıyla donör arşivi bekleniyor. Galaxy A05 üzerinde
+başlatma, donanım, performans ve host'a geri dönüş henüz ölçülmedi.
+
+## Donör ve araçlar
+
+- HONOR geliştirici tablosu X80i, Luna ve LNA-AN00 eşlemesini doğruluyor.
+  [HONOR model tablosu](https://developer.honor.com/cn/docs/game_center/guides/jieruzhinan/jixing)
+- HONOR Club cihaz raporunda 11.0.0.112(SP3C00E1R106P1) görünüyor.
+  Arşiv, üretici imzası, Android SDK seviyesi ve Full OTA niteliği henüz
+  doğrulanamadı. [HONOR Club cihaz raporu](https://club.honor.com/cn/thread-30543060-1-1.html)
+- MysticGSI `3d606329d0bca71f206b332001b36858e9a8efee` kaynak
+  kodunda protobuf REPLACE_ZSTD (14) ve `zstandard` ile açma desteği var.
+  Extractor kaynak imaj gerektiren işlemleri ayrıca kontrol ediyor.
+  [Extractor](https://github.com/MysticGSI/mysticgsi/blob/3d606329d0bca71f206b332001b36858e9a8efee/tools/extractor/formats/payload.py)
+
+Güvenilir kaynaktan alınan arşiv özetiyle yerel ön kontrolü çalıştır.
+Ön kontrol Android A/B ZIP düzenini bekler. Üretici imzası, C00 varyantı ve
+manifestteki işlemlerin kaynak imaj gerektirmemesi ayrıca doğrulanmalı.
+Paket farklı bir HONOR düzeni kullanıyorsa önce o düzeni incele.
+
+```sh
+python3 OneOS-source/scripts/check-honor-x80i-ota.py firmware.zip --sha256 "${ota_sha256:?}"
+```
+
+Aşağıdaki sözdizimi inceleme için yerel bir MysticGSI imajı üretir. MysticGSI
+`--format` verilmediğinde EXT4 kullanıyor. `--no-debloat` uygulamaları korur.
+Arşiv ve çıktı yerelde tutulmalı.
+
+```sh
+python3 cli.py build magicos11-a05 /absolute/path/firmware.zip --type magicos --no-debloat
+```
+
+MagicOS 37 yapılandırması `use_stock_init` ve `add_vendor_stuff` içeriyor.
+`rw-system-add.sh` vendor APEX ve kütüphane bind mount'ları ile FRP düğümünün
+sahiplik ve izin değişikliklerini içeriyor. OneOS oturumu için bu betiği çalıştırma.
+Donörün `product_h` içeriğini ve GSI'ye kopyalanan vendor dosyalarını incele.
+Samsung kernel, bootloader, modem, vendor ve ilgili donanım daemon'ları host'a ait.
+[MysticGSI MagicOS 37](https://github.com/MysticGSI/mysticgsi/tree/3d606329d0bca71f206b332001b36858e9a8efee/patches/37/magicos)
+
+## OneOS entegrasyonu
+
+Hedef başlangıç revizyonu `b8eb8cc`, upstream revizyonu `3b3b7ee`.
+ColorOS/OxygenOS örneklerinde Oplus framework uyarlamaları ortak. HyperOS
+ek SystemServer JAR'larında depolama ve Binder güvenlik kontrolleri uyguluyor.
+OriginOS, MediaTek uzantılarının Binder descriptor ve işlem numaralarını
+karşılaştırıyor ve ROM başına native uyumluluğu değerlendiriyor. MagicOS için
+aynı denetimler HONOR kodunun gerçek çağrı noktalarına göre yapılmalı.
+
+1. `system`, `system_ext`, `product`, `product_h` ve diğer sistem
+   girdilerinden classpath ve APEX listesini çıkar. Zygote, ART, framework,
+   SystemServer ve SurfaceFlinger'ın yüklediği dosyaları belirle.
+2. A05'te kernel HWCAP/HWCAP2 değerlerini ölç. ARM64 ELF bağımlılık zincirini,
+   linker namespace'leri, açılışta çağrılan SVE/SVE2/SME/BF16/I8MM yollarını
+   ve varsa çalışma zamanı özellik kontrollerini incele. SIGILL için PC'yi
+   tam ELF ve talimata eşleştir. Uyumsuz zorunlu kod için temel ARM64 hedefli
+   derleme veya ABI uyumlu bileşen gerekir. Samsung GPU kullanıcı alanı
+   sürücülerini host HAL'larıyla birlikte doğrula.
+3. `make-overlays.sh` guard'larını ve `check-dex.py` denetimini çalıştır.
+   HONOR JAR'larının doğrudan vold, installd, weaver, gatekeeper, FRP, netd
+   ve APEX çağrılarını da incele. Guest-host Binder descriptor, transaction
+   ve parcel ABI'sini karşılaştır. Eşleşme hatasında hash'i güncellemeden veya
+   guard değişikliğinden önce kaynak çağrıyı ve arayüz sürümünü doğrula.
+4. `guest_prepare.sh`, `guest_start.sh`, `guest_props.sh` ve geri dönüş
+   betiğinde guest veri izolasyonunu, mount sahipliğini, hata kurtarmayı ve
+   host servislerini kontrol et. Mevcut `oneos_switch.sh` oturumda
+   `setenforce 0` çalıştırıyor. A05 Enforcing testi için gerekli servis
+   etiketleri ve host politikası, programın geçici Permissive yolundan
+   bağımsız olarak çözülmeli.
+5. Gerçek EXT4 imajı ve guard seti doğrulanınca `Images.kt`,
+   `PackageSets.kt`, cihaz profilleri, `AndroidHostMatrix`, `SET_*` ve
+   hazırlama akışını birlikte güncelle. İndirme girdisi byte sayısı ve
+   SHA-256 tam olarak saklanacak dosyadan alınmalı.
+
+## Cihaz doğrulaması
+
+- Başlatma ve kurtarma sırasında `logcat`, `dmesg`, SELinux durumu ve
+  mount listesini kaydet. Zygote, SystemServer, SurfaceFlinger, SystemUI,
+  gerçek HONOR Launcher ve tekrar host'a dönüşü ayrı ayrı gözle.
+- VINTF/HAL karşılaştırmasından sonra ekran/dokunma, GPU, kamera, ses,
+  aramalar/SMS/veri/çift SIM, Wi-Fi, Bluetooth, GPS, sensörler, parlaklık,
+  fener, şarj ve termal yönetimi dene. Parmak izi ve IMS için önce host
+  yeteneğini kaydet. SM-A055F ve SM-A055M sonuçlarını ayrı takip et.
+- Magic Capsule, Magic Portal, Liquid Glass, AOD ve diğer MagicOS özellikleri
+  için önce donör bileşen ve özellik bayraklarını incele. RAM/ZRAM, kare
+  süreleri, CPU/GPU ve sıcaklık ölçümlerini aynı host koşullarında karşılaştır.
