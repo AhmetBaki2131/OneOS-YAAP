@@ -1,0 +1,20 @@
+{
+  "id": "honor-android17-beta3-a05",
+  "label": "HONOR Android 17 Beta 3",
+  "status": "experimental-offline",
+  "launch_enabled": false,
+  "donor_model": "BKQ-N49",
+  "system": {
+    "format": "erofs",
+    "bytes": 3061841920,
+    "sha256": "5f2063fe3eab591ebde8544041d299684d56ed5ef13ac0953f87d4cb90099e35"
+  },
+  "host": {
+    "models": ["SM-A055F", "SM-A055F/DS"],
+    "android_sdk": 37,
+    "abi": "arm64-v8a",
+    "kernel": "6.6.163",
+    "firmware": "A055FXXSHDZF1",
+    "selinux": "Enforcing"
+  }
+}

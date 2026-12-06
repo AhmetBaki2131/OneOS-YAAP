@@ -220,3 +220,76 @@ diske yazıldı ve bölüm SHA-256 değeri payload manifestiyle eşleşti.
 
 [Resmi Beta 3 kılavuzu](https://developer.honor.com/en/docs/adaptation_guide/guides/android_17_beta_guide)
 [HONOR duyurusu](https://www.honor.com/global/news/honor-magic8-pro-android17-beta3/)
+
+### Çevrimdışı Beta 3 profili ve A05 girdileri
+
+`images/honor-android17-beta3-a05.json` doğrulanmış EROFS imajını
+boyut ve SHA-256 ile sabitler. Denetim aracı farklı bir imajı reddeder.
+Bu profil çevrimdışı kullanım içindir ve başlatma yoluna kayıtlı değildir.
+OneOS'un mevcut oturum değiştiricisi geçici olarak Permissive moda
+geçtiği için bu yol Beta 3 ile Enforcing açılışına uygun değildir.
+
+```sh
+python3 OneOS-source/scripts/collect-a05-vintf.py /work/a05-host
+python3 OneOS-source/scripts/a05-port-audit.py \
+  --image /work/bkq-n49-beta3-system.img --guest /work/guest \
+  --host /work/a05-host --host-facts /work/a05-host/host-facts.json \
+  --mysticgsi /work/MysticGSI --report /work/a05-audit.json \
+  --profile OneOS-source/docs/images/honor-android17-beta3-a05.json \
+  --available-bytes "$host_free_bytes" --data-bytes "$guest_data_bytes" \
+  --overlay-bytes "$overlay_bytes" --allocation-block-size "$host_alloc_bytes"
+```
+
+Toplayıcı, önceden yetkilendirilmiş ADB cihazından seçili sistem
+özelliklerini, VINTF XML'lerini, okunabiliyorsa servis listelerini ve
+kernel yapılandırmasını alır. Rapor host kütüphanelerini içermez.
+Elf bağımlılıklarını host dosyalarıyla karşılaştırmak için aynı ROM'un
+`vendor/lib64`, `vendor/lib` ve varsa ODM eşlerini ayrıca denetim
+ağacına yerleştir. VINTF komutu için AOSP `checkvintf` gerekir.
+
+### Donör tarafında görülen donanım bağımlılıkları
+
+| Alan | Donör verisi ve A05 doğrulaması |
+| --- | --- |
+| Kamera | Android camera provider ile HONOR kamera ve JPEG uzantıları görünüyor. `libandroid_runtime.so` HONOR JPEG HAL'ına bağlı. A05 provider ABI'si ve HONOR çağrılarının geri dönüş davranışı karşılaştırılmalı. |
+| Sensörler | Android, HONOR motion/sensors ve QTI kalibrasyon bildirimleri var. Android sensör HAL'ıyla olay biçimi ve çağrı yolları doğrulanmalı. |
+| RIL | Standart AIDL radyo arayüzleri ve HONOR radyo uzantıları bildiriliyor. A05'te modem, SIM, veri, ses ve mesaj arayüzleri ayrı karşılaştırılmalı. |
+| IMS | QTI/Qualcomm IMS bildirimleri var. Host bildirimi ve operatör testi olmadan IMS desteği açık sayılmaz. |
+| Ses | Android audio core/effect ve HONOR uzak ses arayüzleri var. A05 audio policy ve servis örnekleri karşılaştırılmalı. |
+| Wi-Fi | Android supplicant/hostapd yanında HONOR ve QTI uzantıları bildiriliyor. A05'in gerçekten sunduğu örnekler ile karşılaştırılmalı. |
+| Bluetooth | Android Bluetooth ve ses servislerinin yanı sıra QTI/HONOR uzantıları bildiriliyor. Host sesi ve kontrolcü ayrı doğrulanmalı. |
+| Parmak izi | Android, HONOR ve QTI bildirimleri var. A05 üzerinde sensör ve servis kanıtı bekleniyor. |
+| GPU | SurfaceFlinger standart HIDL/AIDL composer yanında HONOR hwdisplay, hwcinterface ve Pixelworks kitaplıklarını yüklüyor. Host Mali-G52 kullanıcı alanı ve composer ile ABI uyumu incelenmeli. |
+
+Sistem EROFS süperbloğu 2.681.135.104 baytlık dosya sistemi bildiriyor.
+Ham bölüm 3.061.841.920 bayt. Arada 380.706.816 bayt bulunuyor ve bölüm
+sonunda AVB footer mevcut. Bölüm doğrulaması bu tam girdiyi kapsıyor.
+OneOS için bağımsız bir imaj üretildiğinde boyut yeniden ölçülmeli.
+
+### Beta 3 tamamlanan ek sistem bölümleri
+
+| Bölüm | Boyut (bayt) | OTA manifestiyle eşleşen SHA-256 |
+| --- | ---: | --- |
+| `system_ext` | 134.217.728 | `beb491eac13d74c3056b1570369c75d571379dbe387f361d46e7cfe61ea2041c` |
+| `product` | 33.554.432 | `6e035d01dc4fea4c8ca53562eed0fe3929b50330eff1bfc8c8be69257372ae37` |
+
+Bu iki bölüm de ham EROFS. `product_h` (2.340.421.632 bayt), `preas`
+(1.807.745.024 bayt) ve `cust` (92.274.688 bayt) manifestte listelendi.
+İçerikleri çıkarılmadı. Başlatma için hangilerinin gerekli olduğu
+framework ve bölgesel paket bağımlılıklarıyla doğrulanmalı.
+
+- `SystemUIOversea.apk` sistem bölümünde, 60.012.907 bayt ve dört DEX.
+  Taranan paket listesinde yerleşik JNI kütüphanesi görülmedi.
+- Boot classpath içinde `framework-magic.jar`, `hnTelephony-common.jar`,
+  `hnIms-common.jar` ve diğer HONOR girdileri bulunuyor. SystemServer
+  classpath `services.jar`, `services-magic.jar`, `hncustservices.jar`,
+  `hnWifiEnhance.jar` ve konum sağlayıcısını listeliyor.
+- `system_ext` içinde QtiTelephonyService, qccsyshal, Sigma Miracast
+  servisleri ve init tanımları var. `product` içinde QTI qvirt
+  manifesti var. Bu paket, servis ve izin girdileri A05 host ABI'sine
+  göre denetlenmeli. Salt metin eşleşmesiyle servis devre dışı
+  bırakılmamalı ve eşdeğer olmayan Binder arayüzü koyulmamalı.
+- İki Qualcomm SystemUI shader önbelleği toplam 8.294.252 bayt.
+  Mali için ayrıştırılabilecek adaylar. Kaldırılmaları, SystemUI'nin
+  önbellek yokken davranışı ve uyumlu grafik yolu doğrulandıktan
+  sonra denenebilir.

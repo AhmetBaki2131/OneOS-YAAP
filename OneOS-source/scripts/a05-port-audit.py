@@ -38,12 +38,32 @@ def capacity(system_bytes, guest_data_bytes, available_bytes, block_size, overla
     }
 
 
-def ext4_geometry(path):
+def image_geometry(path):
     with path.open("rb") as image:
         image.seek(1024)
         header = image.read(1024)
         size = os.fstat(image.fileno()).st_size
-        if len(header) != 1024 or header[56:58] != b"\x53\xef":
+        if len(header) != 1024:
+            raise ValueError("truncated filesystem header")
+        image.seek(0)
+        digest = hashlib.file_digest(image, "sha256").hexdigest()
+        if header[:4] == b"\xe2\xe1\xf5\xe0":
+            block_bits = header[12]
+            blocks = struct.unpack_from("<I", header, 36)[0]
+            if not 9 <= block_bits <= 16 or not blocks or (blocks << block_bits) > size:
+                raise ValueError("invalid or truncated EROFS filesystem")
+            filesystem_bytes = blocks << block_bits
+            image.seek(-64, os.SEEK_END)
+            footer = image.read(64)
+            return {
+                "format": "erofs",
+                "image_bytes": size,
+                "filesystem_bytes": filesystem_bytes,
+                "bytes_after_filesystem": size - filesystem_bytes,
+                "avb_footer_present": footer[:4] == b"AVBf",
+                "sha256": digest,
+            }
+        if header[56:58] != b"\x53\xef":
             raise ValueError("expected a raw EXT filesystem image")
         incompat = struct.unpack_from("<I", header, 96)[0]
         if not incompat & 0x40:
@@ -58,9 +78,7 @@ def ext4_geometry(path):
         filesystem_bytes = blocks * block_size
         if not blocks or filesystem_bytes > size:
             raise ValueError("invalid or truncated EXT filesystem")
-        image.seek(0)
-        digest = hashlib.file_digest(image, "sha256").hexdigest()
-    return {"image_bytes": size, "filesystem_bytes": filesystem_bytes, "sha256": digest}
+    return {"format": "ext4", "image_bytes": size, "filesystem_bytes": filesystem_bytes, "sha256": digest}
 
 
 def files(root):
@@ -184,26 +202,71 @@ def hal_inventory(roots):
     return records
 
 
+def validate_host(profile, facts):
+    props = facts["properties"]
+    if (
+        not any(props.get(key) in profile["models"] for key in ("ro.product.model", "ro.product.vendor.model"))
+        or props.get("ro.build.version.sdk") != str(profile["android_sdk"])
+        or profile["abi"] not in props.get("ro.product.cpu.abilist", "").split(",")
+        or facts["kernel"].split("-", 1)[0] != profile["kernel"]
+        or props.get("ro.bootloader") != profile["firmware"]
+        or facts["selinux"] != profile["selinux"]
+    ):
+        raise ValueError("ADB host facts do not match the experimental profile")
+
+
 def run_audit(args):
     guest = partition_roots(args.guest, GUEST, {"system"})
     host = partition_roots(args.host, HOST, {"vendor"})
     identity = system_identity(guest["system"])
-    geometry = ext4_geometry(args.image)
+    geometry = image_geometry(args.image)
+    profile = None
+    if args.profile:
+        profile = json.loads(args.profile.read_text(encoding="utf-8"))
+        pin = profile["system"]
+        if (geometry["format"], geometry["image_bytes"], geometry["sha256"]) != (
+            pin["format"], pin["bytes"], pin["sha256"]
+        ):
+            raise ValueError("image does not match the experimental donor profile")
+        if args.build_overlays and not profile["launch_enabled"]:
+            raise ValueError("experimental donor profile is restricted to offline analysis")
+        if args.host_facts:
+            facts = json.loads(args.host_facts.read_text(encoding="utf-8"))
+            validate_host(profile["host"], facts)
+    if args.build_overlays and geometry["format"] != "ext4":
+        raise ValueError("make-overlays.sh requires a prepared EXT4 image")
     budget = capacity(geometry["image_bytes"], args.data_bytes, args.available_bytes,
                       args.allocation_block_size, args.overlay_bytes)
     records = scan_elf(guest, host, args.readelf, isa_scanner(args.mysticgsi))
     command = [args.checkvintf, "--check-compat"]
+    host_properties = {}
+    kernel = args.kernel
+    if args.host_facts:
+        for key in (
+            "ro.product.first_api_level", "ro.board.first_api_level",
+            "ro.boot.product.hardware.sku", "ro.boot.product.vendor.sku",
+            "ro.boot.product.odm.sku",
+        ):
+            value = facts["properties"].get(key)
+            if value:
+                host_properties[key] = value
+        config = args.host_facts.with_name("kernel.config")
+        if not kernel and facts.get("kernel_config_collected") and config.is_file():
+            kernel = f"{profile['host']['kernel']}:{config.resolve()}"
     for name, path in (guest | host).items():
         command += ["--dirmap", f"/{name}:{path}"]
-    for prop in args.property:
-        command += ["--property", prop]
-    if args.kernel:
-        command += ["--kernel", args.kernel]
+    host_properties.update(prop.split("=", 1) for prop in args.property)
+    for key, value in host_properties.items():
+        command += ["--property", f"{key}={value}"]
+    if kernel:
+        command += ["--kernel", kernel]
     vintf = subprocess.run(command, capture_output=True, text=True)
     report = {
         "image": geometry,
         "guest_identity": identity,
-        "host_kernel_input": args.kernel,
+        "profile": profile["id"] if profile else None,
+        "host_facts_validated": bool(args.host_facts),
+        "host_kernel_input": kernel,
         "hal_declarations": hal_inventory(guest | host),
         "capacity": budget,
         "vintf": {"exit_code": vintf.returncode, "stdout": vintf.stdout, "stderr": vintf.stderr},
@@ -243,17 +306,21 @@ def main():
     for name in ("available-bytes", "data-bytes", "allocation-block-size"):
         parser.add_argument(f"--{name}", required=True, type=int)
     parser.add_argument("--overlay-bytes", required=True, type=int)
+    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--host-facts", type=Path)
     parser.add_argument("--kernel", help="checkvintf VERSION:CONFIG from the A05 host")
     parser.add_argument("--property", action="append", default=[], help="checkvintf host NAME=VALUE")
     parser.add_argument("--readelf", default=shutil.which("readelf") or "readelf")
     parser.add_argument("--checkvintf", default="checkvintf")
     parser.add_argument("--build-overlays", type=Path)
     args = parser.parse_args()
+    if args.host_facts and not args.profile:
+        parser.error("--host-facts requires --profile")
     if args.allocation_block_size <= 0 or min(args.available_bytes, args.data_bytes, args.overlay_bytes) < 0:
         parser.error("capacity sizes must be non-negative and block size must be positive")
     try:
         raise SystemExit(run_audit(args))
-    except (OSError, ValueError, ET.ParseError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as exc:
         parser.exit(2, f"Audit failed: {exc}\n")
 
 
