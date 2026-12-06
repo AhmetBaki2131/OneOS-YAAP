@@ -293,3 +293,22 @@ framework ve bölgesel paket bağımlılıklarıyla doğrulanmalı.
   Mali için ayrıştırılabilecek adaylar. Kaldırılmaları, SystemUI'nin
   önbellek yokken davranışı ve uyumlu grafik yolu doğrulandıktan
   sonra denenebilir.
+
+### A05 için ilk sistem değişikliği
+
+`scripts/build-honor-beta3-system-ext.py` OTA SHA-256 ile sabitlenen
+`system_ext` imajından yalnızca iki Qualcomm SystemUI shader önbelleğini
+çıkarır ve geri kalan dosya ağacını EROFS olarak yeniden derler. Araç
+yeniden çıkarılan imajda kalan dosyaların içeriğini, symlink hedeflerini,
+görünen sahiplik/izin ve SELinux etiketlerini karşılaştırır. Diğer
+Qualcomm servisleri ve kütüphaneleri gerçek A05 ABI karşılaştırmasını
+bekler. Çıktı OneOS misafir analizi içindir. Orijinal AVB imzalı OTA
+bölümünün yerine fiziksel cihaza yazılmamalı.
+
+Yerel çıktı 69.595.136 bayt. Aynı araçlarla önbellekler korunarak yeniden
+paketlenen kontrol imajı 70.819.840 bayt. Önbellek değişikliğinin net
+kazancı 1.224.704 bayt. İki bağımsız derleme bayt düzeyinde eşleşti.
+
+`ONEOS_REQUIRE_ENFORCING=1` isteyen oturumlar, mevcut geçici Permissive
+başlatma ve geri dönüş yoluna girmeden reddedilir. Gerçek A05 politika
+ve vendor/ODM kanıtı olmadan Beta 3 başlatma kaydı açılmaz.

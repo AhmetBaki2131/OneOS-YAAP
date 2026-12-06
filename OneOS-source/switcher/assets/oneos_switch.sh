@@ -32,6 +32,11 @@ root_only() {
     esac
     return 1
 }
+# The existing takeover and recovery paths can both enter Permissive. Refuse
+# sessions that require Enforcing before touching the host or staging state.
+if [ "${ONEOS_REQUIRE_ENFORCING:-0}" = 1 ]; then
+    refuse "SELinux Enforcing takeover and recovery are unavailable"
+fi
 [ "$(id -u 2>/dev/null)" = 0 ] || refuse "not running as root"
 
 # 0.5.29: Android's own logcat, first in PATH for this session and everything it starts (the watcher, the

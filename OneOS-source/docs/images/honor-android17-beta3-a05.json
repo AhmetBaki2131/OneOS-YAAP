@@ -10,11 +10,20 @@
     "sha256": "5f2063fe3eab591ebde8544041d299684d56ed5ef13ac0953f87d4cb90099e35"
   },
   "host": {
-    "models": ["SM-A055F", "SM-A055F/DS"],
+    "models": [
+      "SM-A055F",
+      "SM-A055F/DS"
+    ],
     "android_sdk": 37,
     "abi": "arm64-v8a",
     "kernel": "6.6.163",
     "firmware": "A055FXXSHDZF1",
     "selinux": "Enforcing"
+  },
+  "derived_system_ext": {
+    "format": "erofs",
+    "bytes": 69595136,
+    "sha256": "15a0fc7688852a94bf8dda7124ec54e8c4ef4dc5bc6167e85d8678cce7346be0",
+    "source_sha256": "beb491eac13d74c3056b1570369c75d571379dbe387f361d46e7cfe61ea2041c"
   }
 }
