@@ -124,3 +124,17 @@ modülleri için ayrı bağlantılar veriyor. GoFile web sayfası erişilebilir
 durumda, ancak API isteği arşiv listelemesi için token istiyor. ROM
 arşivi ve SHA-256 değeri doğrulanamadı.
 [Redmi Note 8 yayın sayfası](https://willowy-dieffenbachia-9633c9.netlify.app/)
+
+### POCO F5 v1.0
+
+Yayıncının v1.0 bağlantısı ayrı bir arşive gidiyor. HTTP 206 yanıtında
+`MAGICOS11-marble-17-GustyxPower.zip` adı ve 5.219.106.912 baytlık
+toplam boyut görüldü. Tam indirme, standart Drive onayından sonra
+kota sayfası döndürdü. ZIP64 dizini ve `super.img` başlangıcı ayrı
+isteklerle okunabildi. v1.0 LP başlık ve tablo özetleri doğrulandı.
+`system_a`, 1.048.576 ofsetinde 7.025.459.200 baytlık tek EXT4
+extent'i içeriyor. Xiaomi `vendor_a`, `vendor_dlkm_a` ve `odm_a`
+bölümleri ayrı. Bu düzen mevcut sistem çıkarıcısı ile uyumlu.
+Tam ZIP CRC ve SHA-256 değerleri ile imaj içindeki Android/SDK ve ELF
+mimarisi henüz doğrulanmadı. Galaxy A05 açılış testi yapılmadı.
+[v1.0 Drive dosyası](https://drive.google.com/file/d/1dqsPRsTsQBXdrWyOoAFjNnGyz8Cpb7gt/view)
