@@ -83,7 +83,7 @@ def patch_gates(source: str) -> str:
         // and One UI 9.5 (SDK 37, RUNTIME_CODES) on SDK 36 hosts is allowed when input.a17OnA16 is enabled.
         val hostSdk = input.facts.sdk
         val guestSdk = image?.sdk
-        val a17 = Experimental.a17OnA16Pair(hostSdk, image, input.a17OnA16)
+        val a17 = Experimental.a17OnA16Pair(hostSdk, image, input.a17OnA16, setId)
         val bridged36On37 = hostSdk == 37 && guestSdk == 36
         if (guestSdk != null && guestSdk != hostSdk && !bridged36On37 && !a17) {
             return if (switching) {
@@ -191,8 +191,8 @@ def patch_profiles(source: str) -> str:
     source = replace_once(
         source,
         "        choices = listOf(X9U_IN_1105_CHOICE, INFINITYX_CHOICE, LINEAGE_CHOICE, HYPEROS_CHOICE, NOTHING_A_CHOICE),",
-        "        choices = listOf(X9U_IN_1105_CHOICE, OXYGEN16_CHOICE, INFINITYX_CHOICE, LINEAGE_CHOICE, HYPEROS_CHOICE, HYPEROS_HK_CHOICE, NOTHING_A_CHOICE, ImageChoice(Images.ID_PIXELOS_ONYX, PackageSets.ID_PIXELOS, tested = false), ONEUI95_CHOICE),",
-        "Profiles A05 choices incl Android 16 and PixelOS 17",
+        "        choices = listOf(X9U_IN_1105_CHOICE, OXYGEN16_CHOICE, INFINITYX_CHOICE, LINEAGE_CHOICE, HYPEROS_CHOICE, HYPEROS_HK_CHOICE, NOTHING_A_CHOICE, ImageChoice(Images.ID_PIXELOS_ONYX, PackageSets.ID_PIXELOS, tested = false), ImageChoice(Images.ID_EVOX_GARNET, PackageSets.ID_EVOX, tested = false), ONEUI95_CHOICE),",
+        "Profiles A05 choices incl Android 16, PixelOS 17 and Evolution X",
     )
     source = replace_once(
         source,
@@ -415,14 +415,16 @@ def patch_root_sh(source: str) -> str:
         "a05-m hyperos-hongkong") echo hyper-hk ;;
         "a05-f pixelos17-onyx") echo pixelos ;;
         "a05-m pixelos17-onyx") echo pixelos ;;
+        "a05-f evox17-garnet") echo evox ;;
+        "a05-m evox17-garnet") echo evox ;;
         "a05-f oneui95-s948b") echo oneui95 ;;
         "a05-m oneui95-s948b") echo oneui95 ;;''',
         "oneos_root.sh split A05 profile_set choices",
     )
     source = replace_once(
         source,
-        'tab-s11 tab-s11-ultra tab-s12-ultra"',
-        'tab-s11 tab-s11-ultra tab-s12-ultra a05-f a05-m"',
+        'tab-s11 tab-s11-ultra tab-s11-ultra-5g tab-s12-ultra s-8450-jp s-8450-dcm s-ultra-8450-dcm"',
+        'tab-s11 tab-s11-ultra tab-s11-ultra-5g tab-s12-ultra s-8450-jp s-8450-dcm s-ultra-8450-dcm a05-f a05-m"',
         "oneos_root.sh A17_ON_A16_PROFILES split A05 variants",
     )
     source = replace_once(

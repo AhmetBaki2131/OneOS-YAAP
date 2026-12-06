@@ -254,6 +254,13 @@ class AndroidHostMatrixTest {
     fun galaxyA05OffersPixelOs17AndPreservesUpstreamA17OnA16() {
         assertEquals(PackageSets.ID_PIXELOS, Profiles.A05.choice(Images.ID_PIXELOS_ONYX)?.packageSetId)
         assertEquals(PackageSets.ID_PIXELOS, Profiles.A05M.choice(Images.ID_PIXELOS_ONYX)?.packageSetId)
+        for (profile in listOf(Profiles.A05, Profiles.A05M)) {
+            val evox = profile.choice(Images.ID_EVOX_GARNET)
+            assertEquals(PackageSets.ID_EVOX, evox?.packageSetId)
+            assertEquals(false, evox?.tested)
+            assertEquals(PackageSets.ID_ONEUI95, profile.choice(Images.ID_ONEUI95)?.packageSetId)
+            assertEquals(10, profile.choices.size)
+        }
 
         val a16Host = a05Facts(sdk = 36, oneUiRaw = "80500")
         val a16Installd = derivationFrom(InstalldExpected.ALLOWED_AOSP_36, shift = 1)
