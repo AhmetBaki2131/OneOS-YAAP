@@ -74,6 +74,21 @@ def patch_gates(source: str) -> str:
             // Another system of this phone in the tester build: it needs One UI's own Android version.""",
         "Android 15/16/17 preparation policy",
     )
+    source = replace_once(
+        source,
+        """        } else if (experimental) {
+            // 0.5.57""",
+        """        } else if (experimental && profile?.id in setOf(Profiles.ID_A05, Profiles.ID_A05M)) {
+            // Upstream stabilised this pair on other phones in 0.5.57, not on Galaxy A05.
+            Finding(
+                ID_ANDROID, Level.WARN, "Android 17 guest on Android 16 host (experimental A05)",
+                "This A05 uses the Android 16-specific OneOS files. Device boot and hardware support remain unverified.",
+                R_ANDROID_EXPERIMENTAL,
+            )
+        } else if (experimental) {
+            // 0.5.57""",
+        "A05 retains Android 17-on-16 experimental warning",
+    )
     start = source.index("    private fun installd(input: GateInput, image: ImageRef? = null, setId: String? = null): Finding {")
     end = source.index("    private fun oldSwitcher(", start)
     old = source[start:end]
