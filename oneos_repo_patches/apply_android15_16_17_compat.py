@@ -206,8 +206,8 @@ def patch_profiles(source: str) -> str:
     source = replace_once(
         source,
         "        choices = listOf(X9U_IN_1105_CHOICE, INFINITYX_CHOICE, LINEAGE_CHOICE, HYPEROS_CHOICE, NOTHING_A_CHOICE),",
-        "        choices = listOf(X9U_IN_1105_CHOICE, OXYGEN16_CHOICE, INFINITYX_CHOICE, LINEAGE_CHOICE, HYPEROS_CHOICE, HYPEROS_HK_CHOICE, NOTHING_A_CHOICE, ImageChoice(Images.ID_PIXELOS_ONYX, PackageSets.ID_PIXELOS, tested = false), ImageChoice(Images.ID_EVOX_GARNET, PackageSets.ID_EVOX, tested = false), ONEUI95_CHOICE),",
-        "Profiles A05 choices incl Android 16, PixelOS 17 and Evolution X",
+        "        choices = listOf(X9U_IN_1105_CHOICE, OXYGEN16_CHOICE, INFINITYX_CHOICE, LINEAGE_CHOICE, HYPEROS_CHOICE, HYPEROS_HK_CHOICE, NOTHING_A_CHOICE, ImageChoice(Images.ID_PIXELOS_ONYX, PackageSets.ID_PIXELOS, tested = false), ImageChoice(Images.ID_EVOX_GARNET, PackageSets.ID_EVOX, tested = false), ORIGINOS_CHOICE, ONEUI95_CHOICE),",
+        "Profiles A05 choices incl Android 16, PixelOS 17, Evolution X and OriginOS 7",
     )
     source = replace_once(
         source,
@@ -432,6 +432,8 @@ def patch_root_sh(source: str) -> str:
         "a05-m pixelos17-onyx") echo pixelos ;;
         "a05-f evox17-garnet") echo evox ;;
         "a05-m evox17-garnet") echo evox ;;
+        "a05-f originos7-pd2609ma") echo originos ;;
+        "a05-m originos7-pd2609ma") echo originos ;;
         "a05-f oneui95-s948b") echo oneui95 ;;
         "a05-m oneui95-s948b") echo oneui95 ;;''',
         "oneos_root.sh split A05 profile_set choices",

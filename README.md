@@ -15,7 +15,7 @@ The GitHub Actions workflow applies:
 2. `oneos_repo_patches/apply_multirom_patches.py` (Multi-ROM guest profiles and hardware compatibility guards).
 3. `oneos_repo_patches/apply_android15_16_17_compat.py` (Android 15–17 host evaluation, SDK 36-on-37 cross-SDK bridge, automatic in-app self-update).
 
-| Host Android | Host API | SDK 37 Guest (ColorOS 17, PixelOS 17, LineageOS 24, Infinity-X 4.1, Nothing OS 5.0, HyperOS, Evolution X 12.4 (experimental), One UI 9.5) | SDK 36 Guest (OxygenOS 16 `CPH2745`) |
+| Host Android | Host API | SDK 37 Guest (ColorOS 17, PixelOS 17, LineageOS 24, Infinity-X 4.1, Nothing OS 5.0, HyperOS, Evolution X 12.4 (experimental), OriginOS 7 (experimental), One UI 9.5) | SDK 36 Guest (OxygenOS 16 `CPH2745`) |
 | --- | --- | --- | --- |
 | **Android 15** | 35 | Prepare-only; switch blocked (ABI mismatch) | Prepare-only; switch blocked |
 | **Android 16** | 36 | Prepare-only; switch blocked (ABI mismatch) | Native SDK 36 switching supported |

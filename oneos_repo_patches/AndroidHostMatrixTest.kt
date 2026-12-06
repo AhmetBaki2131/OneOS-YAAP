@@ -259,7 +259,10 @@ class AndroidHostMatrixTest {
             assertEquals(PackageSets.ID_EVOX, evox?.packageSetId)
             assertEquals(false, evox?.tested)
             assertEquals(PackageSets.ID_ONEUI95, profile.choice(Images.ID_ONEUI95)?.packageSetId)
-            assertEquals(10, profile.choices.size)
+            val origin = profile.choice(Images.ID_ORIGINOS7)
+            assertEquals(PackageSets.ID_ORIGINOS, origin?.packageSetId)
+            assertEquals(false, origin?.tested)
+            assertEquals(11, profile.choices.size)
         }
 
         val a16Host = a05Facts(sdk = 36, oneUiRaw = "80500")
