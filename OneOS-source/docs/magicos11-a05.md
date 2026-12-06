@@ -183,3 +183,40 @@ python3 OneOS-source/scripts/a05-port-audit.py \
   geçerse mevcut `make-overlays.sh` yeni bir çıktı dizininde çalışır.
   Yama kalıpları veya DEX kontrolleri hata verirse işlem durur. Bu işlem
   OneOS profili yayınlamaz, telefon kullanmaz ve SELinux durumunu değiştirmez.
+
+## HONOR Magic8 Pro BKQ-N49 geliştirici Beta 3
+
+HONOR'un `W00059655` bağlantısı `oembeta3_Magic8 Pro_oversea.zip`
+adında 8.111.248.927 baytlık bir arşiv sunuyor. ZIP64 dizininde
+`Software/BKQ-N49 10.0.0.99(SP64C636E4R106P1).rar` ve HONOR'un kurulum
+kılavuzu var. RAR içindeki `update_full_base.zip` A/B payload'ının
+`system` bölümünde eski bölüm girdisi yok. 1.460 tam değiştirme işlemi
+diske yazıldı ve bölüm SHA-256 değeri payload manifestiyle eşleşti.
+
+- Çıktı: `bkq-n49-beta3-system.img`, ham EROFS, 3.061.841.920 bayt.
+- Bölüm SHA-256:
+  `5f2063fe3eab591ebde8544041d299684d56ed5ef13ac0953f87d4cb90099e35`.
+- Çıkarılan `/system/build.prop` Android 17, SDK 37, `arm64-v8a`,
+  yapı kimliği `CP21.260306.002` ve `System 11.0.0(049J)` bildiriyor.
+  İç OTA metadata'sındaki `generic_a15` ve SDK 26 değerleri bununla
+  çelişiyor. Sürüm tespiti için bölüm imajındaki özellikler kullanıldı.
+- İmajda `HnLauncher6.apk`, HonorShare ve `com.hihonor.hnextservices.apex`
+  bulundu. Bunlar HONOR'un sistem bileşenleri. Dış paket sürümü ve resmi
+  geliştirici önizleme tanımı nedeniyle tam bir tüketici MagicOS 11
+  dağıtımı doğrulanmış sayılmadı. `product_h`, `product`, `system_ext`,
+  CUST ve preload bu taramanın kapsamına alınmadı.
+- A05 denetim aracının bölümleri kullanılarak `app_process64`,
+  `surfaceflinger`, `vold` ve `libandroid_runtime.so` AArch64 olarak
+  doğrulandı. Dört örnekte taranan ISA örüntüleri görülmedi. İmajın tamamı
+  ve APEX içeriği için Helio G85 uyumu bundan çıkarılamaz.
+- Sistem VINTF ağacında 830 HAL bildirim girdisi, 355 benzersiz HAL adı
+  var. Örneğin HONOR kamera ve fabrika servisleri ayrı manifest girdileri.
+  A05 vendor/odm ile iki taraflı VINTF denetimi ve Enforcing cihaz testi
+  henüz yapılmadı.
+- HiView ve HiViewTunnel tanılama APK'ları toplam 5.225.103 bayt.
+  Bunlar boyut analizi adayları. Sıkıştırılmış imajda tasarruf farklı
+  olur ve bağımlılık denetimi gerektirir. İmajdan dosya çıkarılmadı.
+  EROFS imajı yeniden paketlenmedi veya OneOS profiline eklenmedi.
+
+[Resmi Beta 3 kılavuzu](https://developer.honor.com/en/docs/adaptation_guide/guides/android_17_beta_guide)
+[HONOR duyurusu](https://www.honor.com/global/news/honor-magic8-pro-android17-beta3/)
