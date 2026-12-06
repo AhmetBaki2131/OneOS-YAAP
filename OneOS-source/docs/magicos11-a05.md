@@ -138,3 +138,48 @@ bölümleri ayrı. Bu düzen mevcut sistem çıkarıcısı ile uyumlu.
 Tam ZIP CRC ve SHA-256 değerleri ile imaj içindeki Android/SDK ve ELF
 mimarisi henüz doğrulanmadı. Galaxy A05 açılış testi yapılmadı.
 [v1.0 Drive dosyası](https://drive.google.com/file/d/1dqsPRsTsQBXdrWyOoAFjNnGyz8Cpb7gt/view)
+
+## Alternatif donörler ve çevrimdışı A05 denetimi
+
+| Aday | 6 Aralık 2026 durumu |
+| --- | --- |
+| HONOR Power2, SER-AN00 | HONOR, Dimensity 8500 Elite yongasını doğruluyor. Belirtilen SP9 paketi Gsmfixzone'da 9,78 GB olarak listeleniyor ve indirme oturum açmaya yönlendiriyor. İkinci katalog ücretli. [HONOR](https://www.honor.com/cn/phones/honor-power2/) · [Dosya kaydı](https://gsmfixzone.com/index.php?a=downloads&b=file&id=51827) · [İkinci katalog](https://www.full-repair-firmware.com/2026/02/firmware-ser-an00.html) |
+| HONOR X80i, LNA-AN00 | SP3 sürümü cihaz raporunda var. Herkese açık Full OTA doğrulanamadı. [HONOR Club](https://club.honor.com/cn/thread-30543060-1-1.html) |
+| Redmi Note 8/8T | Yayın nethunterdev ile user2168'i belirtiyor. GoFile'da `MagicOS11_v2.zip` kaydı görüldü. Bu ortamda tarayıcı indirmeyi URL protokolü nedeniyle engelledi. Açık ikinci ayna doğrulanamadı. [Proje sayfası](https://willowy-dieffenbachia-9633c9.netlify.app/) · [GoFile](https://gofile.io/d/2ARGBCyy) · [FiimeROM](https://mi.fiime.cn/FindROM/1016160.html) |
+| HONOR Magic9, MLY-AN00 | HONOR, bu model için Android 17 tabanlı MagicOS 11'i doğruluyor. Açık Full OTA bulunamadı. [HONOR ürün sayfası](https://www.honor.com/cn/shop/product/10086099402227.html) |
+| HONOR Magic9 Pro Max, WKL-AN10 | MysticGSI'nin SourceForge HONOR klasöründe bu Android 17 imajı bulunamadı. [SourceForge](https://sourceforge.net/projects/mystic-gsi-updates/files/Honor/) |
+
+`scripts/a05-port-audit.py` ile aday imajı çevrimdışı incele. `--guest`
+dizini, aynı imajdan çıkarılmış ve ayrı gerçek dizinlere ayrılmış `system`,
+`system_ext` ve `product` içeriklerini alır. `--host` dizini A05 host'una
+ait `vendor` ve varsa `odm` içeriklerini alır. Bu kaynak ağaçları
+bağımsız girdilerdir. Operatör, aday ağaçların aynı imajdan geldiğini ve
+host kopyasının hedef telefondaki ROM'u temsil ettiğini doğrulamalı.
+
+```sh
+python3 OneOS-source/scripts/a05-port-audit.py \
+  --image candidate.ext4 --guest /work/guest --host /work/a05-host \
+  --mysticgsi /work/MysticGSI --report /work/a05-audit.json \
+  --available-bytes "$host_free_bytes" --data-bytes "$guest_data_bytes" \
+  --overlay-bytes "$overlay_bytes" --allocation-block-size "$host_alloc_bytes" \
+  --kernel "6.6.163:/work/a05-host-kernel.config"
+```
+
+- Kapasite hesabı ham imajı, veri bütçesini ve overlay bütçesini host
+  dosya sistemi tahsis birimine ayrı ayrı yuvarlar. 4096 baytlık tahsis
+  biriminde 7.025.459.200 baytlık marble imajının tek başına alt sınırı
+  7.025.459.200 bayttır. Geçici dosyalar ve dosya sistemi ek yükü için
+  gereken alan verilen bütçelere eklenmeli.
+- HAL bildirimi ve iç içe arayüz kayıtları raporlanır. Gerçek AOSP
+  `checkvintf` sağlandığında guest sistem yollarını A05'in vendor/odm
+  yollarıyla karşılaştırır. SKU ve ilk API seviyesi gibi host özellikleri
+  gerekiyorsa gerçek değerleri ayrı `--property NAME=VALUE` seçenekleriyle
+  aktar. VINTF sonucu Binder çağrı davranışı veya SELinux policy testi değildir.
+- ARM64 ELF raporu, MysticGSI'nin talimat taramasını ve ELF `DT_NEEDED`
+  bağımlılıklarını kullanır. Eşleşmeler çalışma zamanı erişilebilirliğini
+  göstermez. APEX arşivleri ayrıca listelenir. Namespace çözümlemesi ve
+  APEX içindeki kütüphaneler için tam imaj analizi gerekir.
+- `--build-overlays /work/new-overlays` açıkça verilirse ve temel denetimler
+  geçerse mevcut `make-overlays.sh` yeni bir çıktı dizininde çalışır.
+  Yama kalıpları veya DEX kontrolleri hata verirse işlem durur. Bu işlem
+  OneOS profili yayınlamaz, telefon kullanmaz ve SELinux durumunu değiştirmez.
