@@ -85,3 +85,42 @@ aynı denetimler HONOR kodunun gerçek çağrı noktalarına göre yapılmalı.
 - Magic Capsule, Magic Portal, Liquid Glass, AOD ve diğer MagicOS özellikleri
   için önce donör bileşen ve özellik bayraklarını incele. RAM/ZRAM, kare
   süreleri, CPU/GPU ve sıcaklık ölçümlerini aynı host koşullarında karşılaştır.
+
+## Alternatif donör incelemesi
+
+XMS v2.0 yayını HONOR Magic9 Pro Max, Android 17 ve MysticGSI tabanı
+bildiriyor. Yayıncı POCO F5 kamera ve parmak izi uyarlamaları ile cihaz
+yoğunluğu ayarlarını ayrıca belgeliyor. Google Drive 206 yanıtında dosya
+adı `MAGICOS11-v.2.0-marble-17-GustyxPower.zip`, toplam boyut
+4.884.589.000 bayt. Tam indirme isteği kota sayfası döndürüyor.
+[Yayıncı bilgileri](https://xms-port.gustiadityamuzaky08.workers.dev/api/roms/magic-os-11-pocof5)
+[Drive dosyası](https://drive.google.com/file/d/1tRUNWv8P77oS3-wETzcSs7EmnqwHEEA1/view)
+
+ZIP64 dizini ve `images/super.img` başlangıcı byte-range ile okundu.
+9.663.676.416 baytlık ham super imajının geçerli LP başlık ve tablo
+özetleri, 1.048.576 ofsetinde 7.025.459.200 baytlık tek EXT4
+`system_a` extent'i gösteriyor. LP tablosunda ayrıca `vendor_a`,
+`vendor_dlkm_a` ve `odm_a` var. `product` ve `system_ext`
+dosya ağacında bulunuyor. Okunan başlangıç bölgesinde bir `adb_keys`
+dizin girdisi var. İmajın ADB yetkilendirmesi, init betikleri, cihaz
+shim'leri ve classpath'i tam imaj üzerinde ayrı ayrı denetlenmeli.
+
+Arşive erişildiğinde aşağıdaki çıkarıcı yalnızca `system_a` extent'ini
+yazar. Arşiv ve çıkarılan imaj için SHA-256 hesaplar. MysticGSI'nin LP
+başlık ve tablo doğrulamasını kullanır, EXT4 imzasını ve ZIP üyesinin
+CRC'sini denetler. Kaynak özeti varsa `--sha256` ile karşılaştırılır.
+Üretilen çıktı çevrimdışı analiz girdisidir. EXT4 dosya sisteminin
+tam denetimi ile HONOR bileşenlerinin ABI ve güvenlik denetimleri sonraki
+aşamadır.
+
+```sh
+python3 OneOS-source/scripts/extract-marble-magicos-system.py \
+  --mysticgsi /absolute/path/MysticGSI \
+  MAGICOS11-v.2.0-marble-17-GustyxPower.zip marble-system-a.ext4
+```
+
+Redmi Note 8 yayın sayfası ana ROM için bir GoFile klasörü, APatch
+modülleri için ayrı bağlantılar veriyor. GoFile web sayfası erişilebilir
+durumda, ancak API isteği arşiv listelemesi için token istiyor. ROM
+arşivi ve SHA-256 değeri doğrulanamadı.
+[Redmi Note 8 yayın sayfası](https://willowy-dieffenbachia-9633c9.netlify.app/)
