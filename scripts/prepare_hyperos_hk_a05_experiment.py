@@ -8,6 +8,10 @@ from prepare_originos_a05_experiment import (
     digest, file_hash, replace_once, HOST_FRAMEWORK, HOST_SERVICES, HOST_CONNECTIVITY
 )
 
+SET_ID = "hyper-hk"
+IMAGE_ID = "hyperos-hongkong"
+LABEL = "HyperOS Global"
+
 ORIGINAL = {
     "framework_patched.jar": "b97cd4d84be630d80a7ea4ad10a4cf0d8b4b9b99ba0e697f0799c5dab769ca91",
     "services_patched.jar": "ca212255fcba050baef50249cafd996882630e5889b5b6c13f7d96ea0909a8c1",
@@ -17,6 +21,19 @@ CANDIDATE = {
     "framework_patched.jar": ("framework.jar", "300806c53a243d5b56f4f58dac2f197e11d21005fc716e86e026535fc203635c"),
     "services_patched.jar": ("services.jar", "e285df6cadf07b685cffa6217dc25c6f29443beddd2cf797ba461b5126f5efaa"),
 }
+
+def configure_china():
+    global SET_ID, IMAGE_ID, LABEL, ORIGINAL, CANDIDATE
+    SET_ID, IMAGE_ID, LABEL = "hyper-f8u", "hyperos-lhasa", "HyperOS China"
+    ORIGINAL = {
+        "framework_patched.jar": "039050a9c018cc98dd515c82e8d7f2a8731d0fc4b8c96a19d3f7c893036aeef9",
+        "services_patched.jar": "c268cf92195bfca7792cbe4562217eaf99beba5c2b24fe1a77bed04005b3ccb8",
+        "guards.txt": "b353452a13ade053425dc2439dc8e2fd7b2de004e51be2a776b1c43cd0f5dc24",
+    }
+    CANDIDATE = {
+        "framework_patched.jar": ("framework.jar", "0656c8a14e88300e00d6548a2c7215f9967121efd0b619eb5a876d9c82b6d9c8"),
+        "services_patched.jar": ("services.jar", "022e41fa9e714b9e7f1a56dfd49ad2c2774bff8a586399afaba3916c3c55eafe"),
+    }
 
 # Check before changing any shared host state. An untested M variant is never
 # treated as matching simply because it has the same SoC or build fingerprint.
@@ -53,7 +70,7 @@ fi
 # touch camera/IMS/SF or other ROM paths.
 def patched_switch(s):
     anchor = 'echo "Preflight passed (ONEOS_APP=$APP, profile ${ONEOS_PROFILE:-none}, busybox $BB, resetprop $RP, mount namespace $SELF_NS)"'
-    gate = GATE
+    gate = GATE.replace("hyper-hk", SET_ID).replace("hyperos-hongkong", IMAGE_ID).replace("HyperOS Global", LABEL)
     for tag, value in {
         "@HFW@": HOST_FRAMEWORK, "@HSV@": HOST_SERVICES, "@HCO@": HOST_CONNECTIVITY,
         "@GFW@": CANDIDATE["framework_patched.jar"][1], "@GSV@": CANDIDATE["services_patched.jar"][1],
@@ -70,7 +87,7 @@ def patched_gradle(s):
                     } else put(privateFile, sum)
                     continue
                 }
-''' + old
+'''.replace('id == "hyper-hk"', f'id == "{SET_ID}"').replace('a05-hyper-hk-private', f'a05-{SET_ID}-private').replace('HyperOS Global', LABEL) + old
     return replace_once(s, old, new, "HyperOS verified private assets")
 
 def patched_app(s):
@@ -79,7 +96,7 @@ def patched_app(s):
             if (profile !in setOf("a05-f", "a05-m")) throw Broken("Experimental HyperOS Global bridge is for A05F/M only")
             if (files != base) throw Broken("Experimental HyperOS Global bridge does not accept channel changes")
         }
-'''
+'''.replace('set.id == "hyper-hk"', f'set.id == "{SET_ID}"').replace('HyperOS Global', LABEL)
     return replace_once(s, old, new, "HyperOS app scope")
 
 def manifest_updates(raw, sums):
@@ -90,11 +107,11 @@ def manifest_updates(raw, sums):
 
 def prepare(root, candidate, check):
     pkg = root / "app-android/packages"
-    private = pkg / "a05-hyper-hk-private"
+    private = pkg / f"a05-{SET_ID}-private"
     if private.exists():
         raise ValueError("Use a fresh isolated build copy")
-    gfile = pkg / "hyper-hk.guards.txt"
-    sfile = pkg / "hyper-hk.sha256"
+    gfile = pkg / f"{SET_ID}.guards.txt"
+    sfile = pkg / f"{SET_ID}.sha256"
     raw = gfile.read_bytes()
     if digest(raw) != ORIGINAL["guards.txt"]:
         raise ValueError("Unrecognized HyperOS guard manifest")
@@ -128,16 +145,19 @@ def prepare(root, candidate, check):
     sfile.write_text(manifest)
     fixtures = root / "app-android/core/model/src/test/resources/packages"
     if fixtures.is_dir():
-        (fixtures / "hyper-hk.guards.txt").write_text(guards)
-        (fixtures / "hyper-hk.sha256").write_text(manifest)
+        (fixtures / f"{SET_ID}.guards.txt").write_text(guards)
+        (fixtures / f"{SET_ID}.sha256").write_text(manifest)
     for p, content in output.items():
         p.write_text(content)
-    print("Prepared exact HyperOS Global A05F/M prerelease; no device boot verification.")
+    print(f"Prepared exact {LABEL} A05F/M prerelease; no device boot verification.")
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", required=True, type=Path)
     p.add_argument("--candidate-dir", required=True, type=Path)
     p.add_argument("--check", action="store_true")
+    p.add_argument("--china", action="store_true", help="Use independent hyper-f8u candidate")
     a = p.parse_args()
+    if a.china:
+        configure_china()
     prepare(a.root, a.candidate_dir, a.check)

@@ -69,16 +69,18 @@ public final class HyperOsNetworkPolicyBridge extends OriginOsNetworkPolicyBridg
    }
  }
  public static void main(String[] a)throws Exception {
-   need(a.length==4,"Usage: HyperOsNetworkPolicyBridge <host ABI dir> <guarded framework> <guarded services> <new output dir>");
+   need(a.length==4||(a.length==5&&a[4].equals("--china")),"Usage: HyperOsNetworkPolicyBridge <host ABI dir> <guarded framework> <guarded services> <new output dir> [--china]");
+   boolean china=a.length==5;
    var host=Path.of(a[0]);var fw=new File(a[1]);var sv=new File(a[2]);var out=Path.of(a[3]);need(!Files.exists(out),"output exists");
    var hf=host.resolve("framework/framework.jar").toFile();var hs=host.resolve("framework/services.jar").toFile();
-   checked(hf,HOST_F);checked(hs,HOST_S);checked(host.resolve("javalib/service-connectivity.jar").toFile(),HOST_C);checked(fw,GUEST_F);checked(sv,GUEST_S);
+   checked(hf,HOST_F);checked(hs,HOST_S);checked(host.resolve("javalib/service-connectivity.jar").toFile(),HOST_C);checked(fw,china?"039050a9c018cc98dd515c82e8d7f2a8731d0fc4b8c96a19d3f7c893036aeef9":GUEST_F);
+   checked(sv,china?"c268cf92195bfca7792cbe4562217eaf99beba5c2b24fe1a77bed04005b3ccb8":GUEST_S);
    var gf=classes(fw);var gs=classes(sv);
    // The exact hk service has the same initialization anchors and policy
    // fields as the prior bridge, but a different DEX class body. Merge its
    // own original service, not the OriginOS service. Keep its low-level
    // policy storage and permissions; reject unsupported REJECT_ALL explicitly.
-   need(classHash(require(gs,S)).equals("d079f524e70bb9c5339f0dc03d737f23759eed7a116a1a49051de7b48c8bcfa8"),"unexpected Xiaomi NetworkPolicyManagerService");
+   need(classHash(require(gs,S)).equals(china?"2a17ae864068888fea2216de47696871999776853a4367b6d9805104121cd396":"d079f524e70bb9c5339f0dc03d737f23759eed7a116a1a49051de7b48c8bcfa8"),"unexpected Xiaomi NetworkPolicyManagerService");
    var f=hyperFramework(gf,classes(hf));var s=services(gs,classes(hs));
    var all=new HashMap<>(gf);all.putAll(gs);var changes=new HashMap<>(f);changes.putAll(s);audit(all,changes);
    Files.createDirectories(out);

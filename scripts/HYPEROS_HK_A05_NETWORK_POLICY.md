@@ -44,3 +44,16 @@ The A055M host bytes are not yet independently confirmed. If they differ, the
 switch refuses safely and prints the observed digest; collect the target ABI
 rather than weakening the gate. Only the experimental HyperOS Global package
 is changed; the others (including the pinned OriginOS A05F bridge) are untouched.
+
+## HyperOS China (hyper-f8u)
+
+Independent SHA-256 verified inputs were compared against hk r2. All target
+framework classes match the Global inputs byte-for-byte after canonical DEX
+encoding, but the service class differs; a separate service delta retains
+its unrelated methods. The six edited service methods matched the Global
+method instruction dumps, including register allocation and initialization
+anchors. The rebuilt China candidate resolved all three missing host module
+references; 38,050 unrelated framework and 23,724 unrelated services class
+definitions plus 155 non-DEX entries remained unchanged. The exact host gate
+and original release verification apply independently. Device boot remains
+unverified.

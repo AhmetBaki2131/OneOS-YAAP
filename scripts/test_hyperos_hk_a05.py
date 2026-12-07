@@ -51,6 +51,18 @@ refuse() {{ echo "$*"; exit 2; }}
     def test_wrong_profile_sdk_image(self):
         for args in ({"profile": "a36"}, {"sdk": "36"}, {"image": "wrong"}):
             self.assertEqual(self.run_gate(**args).returncode, 2, str(args))
+    def test_china_scope(self):
+        saved = (p.SET_ID, p.IMAGE_ID, p.LABEL, p.ORIGINAL, p.CANDIDATE)
+        try:
+            p.configure_china()
+            self.assertEqual(p.SET_ID, "hyper-f8u")
+            good = {"image": "hyperos-lhasa", "set_id": "hyper-f8u"}
+            self.assertEqual(self.run_gate(**good).returncode, 0)
+            self.assertEqual(self.run_gate(**good, host=False).returncode, 2)
+            self.assertEqual(self.run_gate(**good, corrupt_candidate=True).returncode, 2)
+            self.assertEqual(self.run_gate(image="hyperos-hongkong", set_id="hyper-f8u").returncode, 2)
+        finally:
+            p.SET_ID, p.IMAGE_ID, p.LABEL, p.ORIGINAL, p.CANDIDATE = saved
     def test_other_sets_not_changed(self):
         r = self.run_gate(profile="a36", sdk="36", host=False, stage=False, image="originos7-pd2609ma", set_id="originos")
         self.assertEqual(r.returncode, 0)

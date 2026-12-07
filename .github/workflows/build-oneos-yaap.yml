@@ -168,6 +168,10 @@ jobs:
             bash yaap/scripts/replay_hyperos_hk_a05_bridge.sh "$RUNNER_TEMP/hyperos-hk-candidate" "$SDK_ROOT"
           python3 yaap/scripts/prepare_hyperos_hk_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/hyperos-hk-candidate" --check
           python3 yaap/scripts/prepare_hyperos_hk_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/hyperos-hk-candidate"
+          JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH" \
+            bash yaap/scripts/replay_hyperos_hk_a05_bridge.sh "$RUNNER_TEMP/hyperos-cn-candidate" "$SDK_ROOT" "" china
+          python3 yaap/scripts/prepare_hyperos_hk_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/hyperos-cn-candidate" --china --check
+          python3 yaap/scripts/prepare_hyperos_hk_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/hyperos-cn-candidate" --china
           bash -n OneOS/switcher/assets/oneos_switch.sh
           bash -n OneOS/switcher/assets/guest_prepare.sh
 
@@ -340,6 +344,7 @@ jobs:
           A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
           Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
           HyperOS 4 Global (hyper-hk): fixes the captured ConnectivityService missing AllowedTransportsCallback and notifyDenylistChanged ABI using a separate exact class-level bridge. A05F/M only when all host ABI hashes match; no graphics changes and no host APEX replacement. Original Xiaomi and OneOS guards audited; real boots not verified.
+          HyperOS China (hyper-f8u): separately pinned framework and service replay, with all original unrelated Xiaomi guards unchanged and the same three host ABI checks. No live boot verification.
           Only for the exact audited host/guest hashes. OriginOS is still A05F-only. Not a stable update."
           gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
