@@ -19,6 +19,7 @@ SYSTEMS_ACTIVITY = Path("app-android/app/src/full/kotlin/com/fahadali/oneos/ui/S
 ROOT_SH = Path("app-android/app/src/full/assets/root/oneos_root.sh")
 GUEST_PROPS = Path("switcher/assets/guest_props.sh")
 GUEST_START = Path("switcher/assets/guest_start.sh")
+GUEST_PREPARE = Path("switcher/assets/guest_prepare.sh")
 
 
 def replace_once(content: str, old: str, new: str, label: str) -> str:
@@ -610,6 +611,109 @@ def patch_guest_start(source: str) -> str:
     return replace_once(source, old, new, "guest_start.sh framework-virtualization.jar SDK 36 on 37 bridge")
 
 
+def patch_guest_prepare(source: str) -> str:
+    # Exact source anchors: keep the upstream default for all other guests.
+    anchor = "# group follows below.\nmount_payload \"crashrecovery\""
+    block = r'''
+# A05/YAAP OriginOS 7: the host's newer ConnectivityService references
+# NetworkPolicyManager$AllowedTransportsCallback, absent from the vivo framework.
+# Use the already verified guest payload as a complete Java/native module, but
+# only if its packaged BPF programs are identical to the host's active module.
+# Never replace live BPF maps/programs or fake NetworkPolicyManager callbacks.
+ORIGINOS_A05_TETHERING=0
+originos_tethering_check() (
+    host="$1"; guest="$2"
+    [ -d "$host/etc/bpf" ] && [ -d "$guest/etc/bpf" ] || {
+        echo "ERROR: host or guest tethering BPF directory missing"; exit 1;
+    }
+    tmp=$($BB mktemp -d "$STAGE/originos-net.XXXXXX") || exit 1
+    trap '$BB rm -f "$tmp/host" "$tmp/guest" "$tmp/files" "$tmp/jar"; $BB rmdir "$tmp"' EXIT
+    for side in host guest; do
+        case "$side" in host) dir="$host/etc/bpf" ;; guest) dir="$guest/etc/bpf" ;; esac
+        (cd "$dir" && $BB find . -type f > "$tmp/files") || exit 1
+        $BB sort "$tmp/files" > "$tmp/$side" || exit 1
+        [ -s "$tmp/$side" ] || { echo "ERROR: empty $side BPF file list"; exit 1; }
+        (cd "$dir" && $BB find . -type l > "$tmp/files") || exit 1
+        [ ! -s "$tmp/files" ] || { echo "ERROR: symlink in $side BPF tree"; exit 1; }
+    done
+    if ! $BB cmp -s "$tmp/host" "$tmp/guest"; then
+        echo "ERROR: host and OriginOS tethering BPF file sets differ"
+        echo "Host:"; cat "$tmp/host"; echo "Guest:"; cat "$tmp/guest"
+        exit 1
+    fi
+    while IFS= read -r f; do
+        if ! $BB cmp -s "$host/etc/bpf/$f" "$guest/etc/bpf/$f"; then
+            echo "ERROR: different BPF objects: $f"
+            $BB sha256sum "$host/etc/bpf/$f" "$guest/etc/bpf/$f"
+            exit 1
+        fi
+    done < "$tmp/host"
+    jar="$guest/javalib/service-connectivity.jar"
+    [ -f "$jar" ] && $BB unzip -p "$jar" > "$tmp/jar" && [ -s "$tmp/jar" ] || {
+        echo "ERROR: guest service-connectivity.jar is missing or unreadable"; exit 1;
+    }
+    if $BB grep -aFq 'Landroid/net/NetworkPolicyManager$AllowedTransportsCallback;' "$tmp/jar"; then
+        echo "ERROR: staged guest connectivity still references the missing callback"; exit 1
+    fi
+    echo "OriginOS tethering: identical packaged BPF files; guest connectivity has no incompatible callback reference"
+)
+case "$ONEOS_PROFILE" in
+    a05-f|a05-m)
+        if [ "${ONEOS_APP:-0}" = 1 ] && [ "$CAM_OUI" = 0 ] && [ "$(getprop ro.build.version.sdk)" = 37 ] &&
+           grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneos_stage"; then
+            echo "OriginOS on A05 AOSP: checking guest tethering compatibility"
+            NETLOG="$STAGE/originos_tethering_compat.log"
+            if [ ! -s "$STAGE/tethering_payload.img" ]; then
+                echo "ERROR: verified OriginOS tethering_payload.img not staged" | tee "$NETLOG"
+                exit 3
+            fi
+            mount_payload "tethering" "com.android.tethering"
+            if ! grep -q '^com\.android\.tethering /dev/block/loop' "$STAGE/payload_loops" 2>/dev/null; then
+                echo "ERROR: OriginOS tethering payload not mounted" | tee "$NETLOG"
+                exit 3
+            fi
+            if ! originos_tethering_check /apex/com.android.tethering "$ROOTFS/apex/com.android.tethering" > "$NETLOG" 2>&1; then
+                cat "$NETLOG"
+                echo "ERROR: OriginOS/host connectivity is not ABI-compatible; refusing guest startup rather than modifying live BPF"
+                exit 3
+            fi
+            cat "$NETLOG"
+            ORIGINOS_A05_TETHERING=1
+        fi ;;
+esac
+'''
+    source = replace_once(source, anchor, "# group follows below.\n" + block + "\nmount_payload \"crashrecovery\"", "OriginOS A05 connectivity module")
+    anchor = "# Experimental One UI 9.5 on One UI 8 (A17_ON_A16): the image's connectivity_native over One UI's in the guest's view"
+    preserve = r'''
+# Keep the host's NetworkStack shared-UID APKs and signers. Only the guest's
+# matching connectivity Java/native implementation is selected; never alter
+# the host module or its active BPF state.
+if [ "$ORIGINOS_A05_TETHERING" = 1 ]; then
+    for vdir in "$ROOTFS/apex/com.android.tethering" "$ROOTFS/apex/com.android.tethering"@*; do
+        [ -d "$vdir" ] || continue
+        if ! $BB cmp -s "$vdir/javalib/service-connectivity.jar" "$ROOTFS/apex/com.android.tethering/javalib/service-connectivity.jar"; then
+            echo "ERROR: versioned guest tethering mount was not selected: $vdir" | tee -a "$NETLOG"
+            exit 3
+        fi
+        $BB mount --make-private "$vdir" || exit 3
+        for appdir in app priv-app; do
+            h="/apex/com.android.tethering/$appdir"
+            g="$vdir/$appdir"
+            if [ -d "$h" ] && [ -d "$g" ] && [ ! -L "$g" ]; then
+                $BB mount --bind "$h" "$g" || exit 3
+            elif [ -e "$h" ] || [ -e "$g" ]; then
+                echo "ERROR: host and OriginOS tethering $appdir layout differs" | tee -a "$NETLOG"
+                exit 3
+            fi
+        done
+    done
+    echo "OriginOS tethering: guest module selected; host networkstack APKs retained" | tee -a "$NETLOG"
+fi
+
+'''
+    return replace_once(source, anchor, preserve + anchor, "OriginOS A05 preserve host networkstack APKs")
+
+
 TARGETS = (
     (GATES, patch_gates),
     (CUSTOM_ROM, patch_custom_rom),
@@ -623,6 +727,7 @@ TARGETS = (
     (ROOT_SH, patch_root_sh),
     (GUEST_PROPS, patch_guest_props),
     (GUEST_START, patch_guest_start),
+    (GUEST_PREPARE, patch_guest_prepare),
 )
 
 
