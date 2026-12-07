@@ -67,6 +67,11 @@ open class SystemsActivity : ToolbarActivity() {
         pickFor = savedInstanceState?.getString(KEY_PICK_FOR)
         super.onCreate(savedInstanceState)
         ArtworkTransitions.prepare(this)
+        // Keep a diagnostic of the actual window mode, not just the manifest.
+        toolbarLayout.post {
+            android.util.Log.i("OneOSRenderer",
+                "${javaClass.simpleName}: hardwareAccelerated=${toolbarLayout.isHardwareAccelerated}")
+        }
         toolbarLayout.setAdaptiveMarginProvider(dev.oneuiproject.oneui.widget.AdaptiveCoordinatorLayout.MARGIN_PROVIDER_ZERO)
         toolbarLayout.setEdgeInsetHorizontal(0f)
         findViewById<dev.oneuiproject.oneui.widget.RoundedFrameLayout>(dev.oneuiproject.oneui.design.R.id.tbl_main_content).apply {

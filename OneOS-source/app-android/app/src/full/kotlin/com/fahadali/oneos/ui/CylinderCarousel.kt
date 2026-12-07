@@ -203,7 +203,7 @@ internal object CylinderCarousel {
             child.rotationY = turn
             child.alpha = alpha
             (child.foreground as? GradientDrawable)?.alpha = (255 * shade).toInt()
-            if (allowGpuBlur && blurLevels[child] != level) {
+            if (allowGpuBlur && rv.isHardwareAccelerated && blurLevels[child] != level) {
                 blurLevels[child] = level
                 val blur = MAX_BLUR_DP * density * level / 4f
                 child.setRenderEffect(if (level == 0) null else RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL))

@@ -243,6 +243,21 @@ jobs:
           cat "$REL/certificate.txt"
           grep -Fx 'Signer #1 certificate SHA-256 digest: adbb4b392666b3e5b8452d74289427f19d4de042aa45c01aaa4f7a6052bba8c0' "$REL/certificate.txt"
           python3 OneOS/scripts/check-staging-apk.py "$DEST"
+          # Verify the merged, packaged activity configuration (not just source).
+          APKANALYZER="$(find "$SDK_ROOT/cmdline-tools" -type f -name apkanalyzer -print -quit)"
+          test -n "$APKANALYZER"
+          "$APKANALYZER" manifest print "$DEST" > "$RUNNER_TEMP/oneos-manifest.xml"
+          python3 - "$RUNNER_TEMP/oneos-manifest.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          for name in ("LauncherActivity", "SystemsActivity"):
+              matches = [a for a in root.findall("./application/activity")
+                         if a.get(ns + "name", "").split(".")[-1] == name]
+              assert len(matches) == 1 and matches[0].get(ns + "hardwareAccelerated") == "false", name
+          print("Verified software rendering for both packaged catalogue activities")
+          PY
           (cd "$REL" && sha256sum *.apk > SHA256SUMS.txt)
           cat "$REL/SHA256SUMS.txt"
 
@@ -263,7 +278,8 @@ jobs:
           REL="$RUNNER_TEMP/originos-release"
           NOTES="Experimental OriginOS 7 PD2609MA on Galaxy A05 SM-A055F, Project Infinity-X 4.2 Android 17.
           Fixes the missing NetworkPolicyManager AllowedTransportsCallback API without replacing the host Tethering APEX or kernel/BPF.
-          Guards and the permanent OneOS signing certificate retained. Static checks only; device boot not yet verified.
+          Catalogue compatibility: software-rendered Launcher/Systems screens to bypass the Infinity-X Skia/Vulkan native crash. Other activities keep hardware acceleration. 3D card transforms remain; blur is unavailable in software.
+          Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
           Only for the exact audited host/guest hashes. Other OriginOS profiles are blocked. Not a stable update."
           gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
