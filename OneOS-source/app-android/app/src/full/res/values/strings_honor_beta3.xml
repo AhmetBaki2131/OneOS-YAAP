@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="honor_beta3_a05_title">HONOR Android 17 Beta 3</string>
+    <string name="honor_beta3_a05_summary">Experimental Galaxy A05 profile. Launch requires verified Enforcing support.</string>
+</resources>

@@ -94,6 +94,18 @@ class SettingsPreferenceFragment : InsetPreferenceFragment() {
         toggle(sessions, R.string.advanced_share_files_title, R.string.advanced_share_files_summary, SessionPrefs.shareFiles(ctx)) { SessionPrefs.setShareFiles(ctx, it) }
         toggle(sessions, R.string.usage_count_title, R.string.usage_count_summary, SessionPrefs.usageCount(ctx)) { SessionPrefs.setUsageCount(ctx, it) }
         val experimental = category(R.string.settings_experimental)
+        if (android.os.Build.VERSION.SDK_INT == 37 &&
+            android.os.Build.MODEL.substringBefore('/').equals("SM-A055F", ignoreCase = true)
+        ) {
+            experimental.addDescribedPreference(Preference(ctx).apply {
+                key = "honor_beta3_a05_status"
+                setTitle(R.string.honor_beta3_a05_title)
+                setSummary(R.string.honor_beta3_a05_summary)
+                isIconSpaceReserved = false
+                isSelectable = false
+                isPersistent = false
+            })
+        }
         toggle(experimental, R.string.advanced_sec_ims_title, R.string.advanced_sec_ims_summary, SessionPrefs.secIms(ctx)) { SessionPrefs.setSecIms(ctx, it) }
         toggle(experimental, R.string.advanced_edm_stub_title, R.string.advanced_edm_stub_summary, SessionPrefs.edmStub(ctx)) { SessionPrefs.setEdmStub(ctx, it) }
         toggle(experimental, R.string.verbose_boot_title, R.string.verbose_boot_summary, SessionPrefs.verboseBoot(ctx)) { SessionPrefs.setVerboseBoot(ctx, it) }
