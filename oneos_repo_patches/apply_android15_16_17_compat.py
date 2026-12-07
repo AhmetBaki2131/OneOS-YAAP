@@ -727,7 +727,7 @@ TARGETS = (
     (ROOT_SH, patch_root_sh),
     (GUEST_PROPS, patch_guest_props),
     (GUEST_START, patch_guest_start),
-    (GUEST_PREPARE, patch_guest_prepare),
+    # OriginOS guest Tethering swap is retired: real A05 ABI evidence shows\n    # 12 additional guest-only BPF map definitions. Keep the host APEX.\n    # The separate, offline NetworkPolicy bridge needs guarded-package integration.
 )
 
 
