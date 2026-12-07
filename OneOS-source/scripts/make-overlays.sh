@@ -1305,6 +1305,17 @@ if mtk:
     sys.exit(0)
 if b"IMtkSF_ext" in data:
     sys.exit("surfaceflinger: a MediaTek build with MtkSF_ext this was not written against, not patching")
+# HONOR Magic8 Pro Android 17 Beta 3. The AIBinder_getExtension PLT call
+# at 0x513824 feeds the optional composer extension. Use its existing
+# null-extension path, leaving the standard Composer3 handle intact.
+if hashlib.sha256(data).hexdigest() == "77e7608a29d6dca803669b92b21b275557dfbf8f0e3bcef7eeb37712d08f057d":
+    off = 0x513850
+    if data[off - 4:off + 8] != bytes.fromhex("e81340f9880200b4e8230091"):
+        sys.exit("surfaceflinger: unexpected HONOR composer extension sequence")
+    data[off:off + 4] = bytes.fromhex("14000014")
+    open(dst, "wb").write(data)
+    print("built %s (HONOR QTI composer extension skipped)" % dst)
+    sys.exit(0)
 off = SITES.get(hashlib.sha1(data).hexdigest()[:12])
 if off is None and b"IQtiComposer3Client" not in data:
     # Google's own build (Pixel image): no QTI composer client to skip.

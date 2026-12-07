@@ -312,3 +312,14 @@ kazancı 1.224.704 bayt. İki bağımsız derleme bayt düzeyinde eşleşti.
 `ONEOS_REQUIRE_ENFORCING=1` isteyen oturumlar, mevcut geçici Permissive
 başlatma ve geri dönüş yoluna girmeden reddedilir. Gerçek A05 politika
 ve vendor/ODM kanıtı olmadan Beta 3 başlatma kaydı açılmaz.
+
+### HONOR SurfaceFlinger composer uyarlaması
+
+Beta 3 SurfaceFlinger içinde standart AIDL Composer3 arayüzü alındıktan
+sonra Qualcomm'a özel `IQtiComposer3Client` uzantısı sorgulanıyor.
+`make-overlays.sh` bu HONOR ikilisini tam SHA-256 ile tanır ve
+`0x513850` konumundaki koşullu dalı, mevcut uzantı-yok yoluna koşulsuz
+dal olarak değiştirir. Standart Composer3 arayüzü için kod korunur.
+Yamanın yalnızca dört baytı değiştirdiği ve başka bir imajı reddettiği
+çevrimdışı doğrulandı. Bu değişiklik A05 composer servisinin mevcut
+olduğunu veya SurfaceFlinger'ın cihazda çalıştığını kanıtlamaz.
