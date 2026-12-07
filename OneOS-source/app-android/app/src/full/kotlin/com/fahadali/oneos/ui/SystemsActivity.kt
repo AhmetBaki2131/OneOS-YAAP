@@ -254,7 +254,10 @@ class SystemsFragment : Fragment() {
         carousel.alpha = 0f
         carousel.translationY = dp(6).toFloat()
         carousel.itemAnimator = null
-        newLook = com.fahadali.oneos.session.SessionPrefs.newLook(view.context)
+        newLook = HostGraphicsCompat.useDrum(com.fahadali.oneos.session.SessionPrefs.newLook(view.context))
+        if (HostGraphicsCompat.safeEffects) {
+            android.util.Log.i("OneOSRenderer", "A05 safe effects: classic catalogue; hardware acceleration retained")
+        }
         if (newLook) {
             // The systems turn on a cylinder; the front card is drawn last and a tap on a side card turns to it.
             carousel.setChildDrawingOrderCallback(CylinderCarousel.drawOrder(carousel, ring))
@@ -354,7 +357,10 @@ class SystemsFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         // Interface style changed in Settings: this screen is made again in the chosen style.
-        if (view != null && com.fahadali.oneos.session.SessionPrefs.newLook(requireContext()) != newLook) { requireActivity().recreate(); return }
+        if (view != null && HostGraphicsCompat.useDrum(com.fahadali.oneos.session.SessionPrefs.newLook(requireContext())) != newLook) {
+            requireActivity().recreate()
+            return
+        }
         // New look: after a shared return the drum is frozen for a moment; it turns again once it is redrawn.
         if (newLook && !navigatingAway) { spin?.start(); chooser?.start() }
         Readiness.onResume(requireContext())
@@ -645,18 +651,21 @@ class SystemsFragment : Fragment() {
             val selected = entries.indexOfFirst { it.image?.family == family }.takeIf { it >= 0 } ?: 2
             val target = Int.MAX_VALUE / 2 - (Int.MAX_VALUE / 2 % entries.size) + selected
             initialDraw = object : android.view.ViewTreeObserver.OnPreDrawListener {
+                private var corrections = 0
                 override fun onPreDraw(): Boolean {
                     val manager = carousel.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager ?: return true
                     if (carousel.width == 0 || carousel.height == 0) return false
                     val card = manager.findViewByPosition(target)
-                    if (card == null) {
+                    // A changing banner/viewport must not keep pre-draw blocked
+                    // indefinitely. Reveal the nearest available card after bounded retries.
+                    if (card == null && corrections++ < 8) {
                         val (width, _) = cardSize(carousel)
                         manager.scrollToPositionWithOffset(target, (carousel.width - width - 2 * cardSideMargin()) / 2)
                         carousel.postInvalidateOnAnimation()
                         return false
                     }
-                    val distance = snapHelper?.calculateDistanceToFinalSnap(manager, card)
-                    if (distance != null && (distance[0] != 0 || distance[1] != 0)) {
+                    val distance = card?.let { snapHelper?.calculateDistanceToFinalSnap(manager, it) }
+                    if (distance != null && (distance[0] != 0 || distance[1] != 0) && corrections++ < 8) {
                         carousel.scrollBy(distance[0], distance[1])
                         carousel.postInvalidateOnAnimation()
                         return false
@@ -665,7 +674,11 @@ class SystemsFragment : Fragment() {
                     initialDraw = null
                     revealed = true
                     scaleCards(carousel)
-                    carousel.animate().alpha(1f).translationY(0f).setDuration(220)
+                    if (HostGraphicsCompat.safeEffects) {
+                        // Avoid an offscreen composition layer for the whole catalogue.
+                        carousel.alpha = 1f
+                        carousel.translationY = 0f
+                    } else carousel.animate().alpha(1f).translationY(0f).setDuration(220)
                         .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
                     return true
                 }
@@ -793,8 +806,10 @@ class SystemsFragment : Fragment() {
             val attributes = ctx.obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.colorControlHighlight))
             val highlight = attributes.getColorStateList(0) ?: android.content.res.ColorStateList.valueOf(0)
             attributes.recycle()
-            v.foreground = android.graphics.drawable.RippleDrawable(highlight, v.foreground,
-                androidx.appcompat.content.res.AppCompatResources.getDrawable(ctx, R.drawable.catalog_card_bg))
+            if (!HostGraphicsCompat.safeEffects) {
+                v.foreground = android.graphics.drawable.RippleDrawable(highlight, v.foreground,
+                    androidx.appcompat.content.res.AppCompatResources.getDrawable(ctx, R.drawable.catalog_card_bg))
+            }
             v.setOnClickListener { CarouselSelection.remember(ctx, image); onClick() }
         }
         fun only(text: CharSequence, enabled: Boolean, onCardClick: (() -> Unit)? = null, onClick: () -> Unit) {
@@ -921,7 +936,8 @@ class SystemsFragment : Fragment() {
     }
 
     private fun resizeVisibleCards(carousel: androidx.recyclerview.widget.RecyclerView) {
-        if (navigatingAway || carousel.width <= 0 || carousel.height <= 0) return
+        if (!isAdded || view?.findViewById<View>(R.id.systems_carousel) !== carousel ||
+            navigatingAway || carousel.width <= 0 || carousel.height <= 0) return
         val manager = carousel.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager ?: return
         val selected = snapHelper?.findSnapView(manager)?.let(manager::getPosition)
         val (width, height) = cardSize(carousel)

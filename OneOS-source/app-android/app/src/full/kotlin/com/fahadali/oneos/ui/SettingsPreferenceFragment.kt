@@ -163,7 +163,9 @@ class SettingsPreferenceFragment : InsetPreferenceFragment() {
             isIconSpaceReserved = false
             isPersistent = false
             value = SessionPrefs.uiStyle(ctx)
-            summary = getString(R.string.settings_interface_style_summary, entry ?: "")
+            summary = if (HostGraphicsCompat.safeEffects)
+                getString(R.string.settings_interface_style_safe_summary, entry ?: "")
+            else getString(R.string.settings_interface_style_summary, entry ?: "")
             setOnPreferenceChangeListener { _, next ->
                 SessionPrefs.setUiStyle(ctx, next as String)
                 // This screen takes the new style at once; the others when they open (Home on its return).

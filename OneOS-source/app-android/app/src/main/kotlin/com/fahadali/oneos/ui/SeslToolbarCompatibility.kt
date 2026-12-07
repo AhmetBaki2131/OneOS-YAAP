@@ -75,13 +75,15 @@ internal object SeslToolbarCompatibility {
                 }
                 if (fadingViews.containsKey(view)) continue
                 when (view) {
-                    is NestedScrollView -> view.seslSetFadingEdgeEnabled(true)
+                    is NestedScrollView -> view.seslSetFadingEdgeEnabled(!HostGraphicsCompat.safeEffects)
                     is RecyclerView -> {
-                        // The catalogue is a horizontal, edge-to-edge pager. Native
-                        // vertical overflow fades belong only to scrolling pages.
-                        val horizontal = (view.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
-                            ?.orientation == RecyclerView.HORIZONTAL
-                        view.seslSetFadingEdgeEnabled(!horizontal)
+                        // The manager is attached lazily. Do not mark an unconfigured
+                        // horizontal catalogue as a vertical scrolling list forever.
+                        val manager = view.layoutManager ?: continue
+                        val horizontal = (manager as? androidx.recyclerview.widget.LinearLayoutManager)
+                            ?.orientation == RecyclerView.HORIZONTAL ||
+                            (manager.canScrollHorizontally() && !manager.canScrollVertically())
+                        view.seslSetFadingEdgeEnabled(!HostGraphicsCompat.safeEffects && !horizontal)
                     }
                     else -> continue
                 }
@@ -94,6 +96,9 @@ internal object SeslToolbarCompatibility {
         enableNativeFadingEdges()
         // Preference fragments and lazy queue content attach their lists later.
         root.viewTreeObserver.addOnGlobalLayoutListener { enableNativeFadingEdges() }
+        // Retain the original ToolbarLayout and avoid extra SESL9 floating
+        // surfaces on A05. EdgeToEdgeActivity reserves the real status inset.
+        if (HostGraphicsCompat.safeEffects) return
         val appBars = descendants(root).filterIsInstance<AppBarLayout>().toList()
         for (appBar in appBars) {
             val coordinator = appBar.parent as? CoordinatorLayout ?: continue

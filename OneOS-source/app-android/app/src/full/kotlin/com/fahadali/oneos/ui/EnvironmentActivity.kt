@@ -95,10 +95,10 @@ class EnvironmentActivity : EdgeToEdgeActivity() {
         }
         findViewById<NestedScrollView>(R.id.environment_scroll).apply {
             isNestedScrollingEnabled = !resources.getBoolean(R.bool.home_two_pane)
-            seslSetFadingEdgeEnabled(true)
-            seslSetFadingEdgeColor(getColor(R.color.preboot_page))
-            seslSetFadingEdgeWindowBottomAlignment(nativeToolbar != null)
-            seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)
+            seslSetFadingEdgeEnabled(!HostGraphicsCompat.safeEffects)
+            if (!HostGraphicsCompat.safeEffects) seslSetFadingEdgeColor(getColor(R.color.preboot_page))
+            if (!HostGraphicsCompat.safeEffects) seslSetFadingEdgeWindowBottomAlignment(nativeToolbar != null)
+            if (!HostGraphicsCompat.safeEffects) seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)
         }
         val scroll = findViewById<NestedScrollView>(R.id.environment_scroll)
         findViewById<View>(R.id.environment_footer).addOnLayoutChangeListener { footer, _, _, _, _, _, _, _, _ ->
@@ -109,11 +109,11 @@ class EnvironmentActivity : EdgeToEdgeActivity() {
             val fadeHeight = footer.height + navigation + dp(24)
             // Keep the fixed action backed by the native fade even with short or
             // temporarily incomplete checking content, not just when scrollable.
-            scroll.seslForceBottomFadingEdgeClamped(fadeHeight)
+            if (!HostGraphicsCompat.safeEffects) scroll.seslForceBottomFadingEdgeClamped(fadeHeight)
             scroll.invalidate()
             if (scroll.paddingBottom != clearance) {
                 scroll.setPadding(scroll.paddingLeft, scroll.paddingTop, scroll.paddingRight, clearance)
-                scroll.seslSetFadingEdgeEnabled(true, dp(24), fadeHeight)
+                if (!HostGraphicsCompat.safeEffects) scroll.seslSetFadingEdgeEnabled(true, dp(24), fadeHeight)
             }
         }
         if (newLook) {

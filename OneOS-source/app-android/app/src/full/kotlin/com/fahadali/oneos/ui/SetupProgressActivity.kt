@@ -149,10 +149,10 @@ class SetupProgressFragment : Fragment() {
         view.findViewById<androidx.core.widget.NestedScrollView>(R.id.setup_scroll).apply {
             isNestedScrollingEnabled = false
             clipToPadding = false
-            seslSetFadingEdgeEnabled(true)
-            seslSetFadingEdgeColor(requireContext().getColor(R.color.oneos_page_background))
-            seslSetFadingEdgeWindowBottomAlignment(false)
-            seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)
+            seslSetFadingEdgeEnabled(!HostGraphicsCompat.safeEffects)
+            if (!HostGraphicsCompat.safeEffects) seslSetFadingEdgeColor(requireContext().getColor(R.color.oneos_page_background))
+            if (!HostGraphicsCompat.safeEffects) seslSetFadingEdgeWindowBottomAlignment(false)
+            if (!HostGraphicsCompat.safeEffects) seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)
         }
         ArtworkTransitions.bindTarget(requireActivity(), view.findViewById(R.id.setup_artwork))
         lastChecklistState = null

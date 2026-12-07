@@ -65,7 +65,13 @@ abstract class EdgeToEdgeActivity : AppCompatActivity() {
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) && ime.bottom > 0
-            val topPadding = if (SeslToolbarCompatibility.applyTopInset(view, safe.top)) 0 else safe.top
+            val topPadding = if (HostGraphicsCompat.safeEffects) {
+                // The original, non-floating toolbar occupies a fixed height;
+                // reserve the system inset outside it, without consuming insets.
+                SeslToolbarCompatibility.applyTopInset(view, 0)
+                (view as? ViewGroup)?.clipToPadding = true
+                safe.top
+            } else if (SeslToolbarCompatibility.applyTopInset(view, safe.top)) 0 else safe.top
             // Screens with floating controls handle their navigation inset in the callback.
             // Other screens keep their entire content viewport above system navigation.
             // Every scrolling page occupies the full window. Navigation clearance

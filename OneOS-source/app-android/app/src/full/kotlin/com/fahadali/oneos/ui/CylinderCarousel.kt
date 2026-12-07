@@ -110,16 +110,7 @@ internal object CylinderCarousel {
     private fun nearness(rv: RecyclerView, child: View, ring: Ring): Float =
         cos(Math.toRadians((offset(rv, child) * ring.step).toDouble())).toFloat()
 
-    // Galaxy A05 (including custom ROMs with the stock Samsung fingerprint):
-    // RenderThread can abort in Skia's Vulkan layer / blend path while the
-    // rotating cards repeatedly replace their RenderEffects. Keep perspective,
-    // shading and all animations, but never allocate these blur layers here.
-    private val allowGpuBlur = !(
-        android.os.Build.MODEL.startsWith("SM-A055", ignoreCase = true) ||
-        android.os.Build.DEVICE.startsWith("a05m", ignoreCase = true) ||
-        android.os.Build.PRODUCT.startsWith("a05m", ignoreCase = true) ||
-        android.os.Build.FINGERPRINT.contains("/a05m:", ignoreCase = true)
-    )
+    private val allowGpuBlur = !HostGraphicsCompat.safeEffects
     private val blurLevels = WeakHashMap<View, Int>()
 
     /** Places every laid-out card on the drum. Call after every scroll and layout. */
@@ -339,6 +330,14 @@ internal object CylinderCarousel {
             running = false
             if (rv.viewTreeObserver.isAlive) rv.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             wait(false)
+            animator?.cancel()
+            animator = null
+            // Finish a partially opened/closed card without keeping the old
+            // view tree alive in an off-screen animation.
+            if (open) {
+                ring.grow = 1f
+                if (rv.isAttachedToWindow) CylinderCarousel.apply(rv, ring)
+            }
         }
 
         private fun wait(on: Boolean) {

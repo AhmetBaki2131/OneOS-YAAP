@@ -182,11 +182,24 @@ jobs:
             ${{ runner.temp }}/oneui8-vs-coloros17-reference.json
           if-no-files-found: error
 
-      - name: Test Android 15-17 host compatibility gates
+      - name: Test Android 15-17 host compatibility and graphics policy
         working-directory: OneOS/app-android
         run: |
           chmod +x gradlew
-          ./gradlew :core:model:test --tests "*AndroidHostMatrixTest" --console=plain
+          ./gradlew :core:model:test --tests "*AndroidHostMatrixTest" --tests "*GraphicsCompatibilityTest" --console=plain
+
+      - name: Full JVM model test audit
+        continue-on-error: true
+        working-directory: OneOS/app-android
+        run: ./gradlew :core:model:test --console=plain
+
+      - name: Upload JVM audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneOS-Full-Model-Audit
+          path: OneOS/app-android/core/model/build/reports/tests/test/
+          if-no-files-found: warn
 
       - name: Audit read-only root lists, script safety, and LF line endings
         working-directory: OneOS/app-android
@@ -230,6 +243,22 @@ jobs:
           ./gradlew :app:assembleFullRelease --console=plain
           ls -lh app/build/outputs/apk/full/release/
 
+      - name: Full Android static lint audit
+        continue-on-error: true
+        working-directory: OneOS/app-android
+        env:
+          GH_PACKAGES_USER: ${{ github.repository_owner }}
+          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: ./gradlew :app:lintFullRelease --console=plain
+
+      - name: Upload Android lint audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneOS-Android-Lint-Audit
+          path: OneOS/app-android/app/build/reports/lint-results-fullRelease.*
+          if-no-files-found: warn
+
       - name: Verify signed APK and stage experimental release
         run: |
           set -euo pipefail
@@ -255,8 +284,10 @@ jobs:
           for name in ("LauncherActivity", "SystemsActivity"):
               matches = [a for a in root.findall("./application/activity")
                          if a.get(ns + "name", "").split(".")[-1] == name]
-              assert len(matches) == 1 and matches[0].get(ns + "hardwareAccelerated") == "false", name
-          print("Verified software rendering for both packaged catalogue activities")
+              assert len(matches) == 1 and matches[0].get(ns + "hardwareAccelerated", "true") == "true", name
+          app = root.find("./application")
+          assert app is not None and app.get(ns + "hardwareAccelerated", "true") == "true"
+          print("Verified hardware acceleration restored for both packaged catalogue activities")
           PY
           (cd "$REL" && sha256sum *.apk > SHA256SUMS.txt)
           cat "$REL/SHA256SUMS.txt"
@@ -278,7 +309,7 @@ jobs:
           REL="$RUNNER_TEMP/originos-release"
           NOTES="Experimental OriginOS 7 PD2609MA on Galaxy A05 SM-A055F, Project Infinity-X 4.2 Android 17.
           Fixes the missing NetworkPolicyManager AllowedTransportsCallback API without replacing the host Tethering APEX or kernel/BPF.
-          Catalogue compatibility: software-rendered Launcher/Systems screens to bypass the Infinity-X Skia/Vulkan native crash. Other activities keep hardware acceleration. 3D card transforms remain; blur is unavailable in software.
+          A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
           Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
           Only for the exact audited host/guest hashes. Other OriginOS profiles are blocked. Not a stable update."
           gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" \

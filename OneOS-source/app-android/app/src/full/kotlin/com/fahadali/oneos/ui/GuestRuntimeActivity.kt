@@ -79,15 +79,15 @@ class GuestRuntimeActivity : EdgeToEdgeActivity() {
         }
         toolbar.findViewById<View>(dev.oneuiproject.oneui.design.R.id.tbl_bottom_corners).visibility = View.GONE
         val scroll = findViewById<NestedScrollView>(R.id.guest_modules_scroll)
-        scroll.seslSetFadingEdgeEnabled(true)
-        scroll.seslSetFadingEdgeColor(getColor(R.color.preboot_page))
-        scroll.seslSetFadingEdgeWindowBottomAlignment(true)
-        scroll.seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)
+        scroll.seslSetFadingEdgeEnabled(!HostGraphicsCompat.safeEffects)
+        if (!HostGraphicsCompat.safeEffects) scroll.seslSetFadingEdgeColor(getColor(R.color.preboot_page))
+        if (!HostGraphicsCompat.safeEffects) scroll.seslSetFadingEdgeWindowBottomAlignment(true)
+        if (!HostGraphicsCompat.safeEffects) scroll.seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)
         footer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val navigation = (footer.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
             val space = footer.height + navigation + dp(24)
             scroll.setPadding(0, 0, 0, space)
-            scroll.seslForceBottomFadingEdgeClamped(space)
+            if (!HostGraphicsCompat.safeEffects) scroll.seslForceBottomFadingEdgeClamped(space)
         }
         findViewById<Button>(R.id.guest_modules_import).setOnClickListener {
             picker.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed"))

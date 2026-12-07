@@ -35,7 +35,7 @@ class AnimatedTitleView @JvmOverloads constructor(
         typeface = dev.oneuiproject.oneui.utils.getBoldFont()
     }
     @get:androidx.annotation.ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
-    private val usesHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    private val usesHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !HostGraphicsCompat.safeEffects
     private val lettersLayer = TitleLayer(context, titlePaint)
     private val hardwareGlyphLayers = mutableListOf<HardwareGlyphLayer>()
     private var elapsedMs = Float.MAX_VALUE
@@ -80,8 +80,13 @@ class AnimatedTitleView @JvmOverloads constructor(
         cancel()
         if (geometry.glyphs.isEmpty()) {
             val generation = playbackGeneration
-            if (title.isNotBlank()) post {
-                if (generation == playbackGeneration && isShown) play()
+            if (title.isNotBlank()) postOnAnimation {
+                if (generation == playbackGeneration && isAttachedToWindow && isShown) {
+                    if (geometry.glyphs.isEmpty()) {
+                        finish()
+                        onAnimationFinished?.invoke()
+                    } else play()
+                }
             }
             return
         }
@@ -324,7 +329,7 @@ class AnimatedTitleView @JvmOverloads constructor(
             invalidate()
         }
 
-        init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
+        init { if (!HostGraphicsCompat.safeEffects) setLayerType(LAYER_TYPE_SOFTWARE, null) }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -341,7 +346,7 @@ class AnimatedTitleView @JvmOverloads constructor(
                 )
                 paint.alpha = (alpha * 255).toInt()
                 val blurRadius = (GLYPH_BLUR_RADIUS_PX * (1f - movement)).coerceAtLeast(0f)
-                paint.maskFilter = if (blurRadius > 0.5f) {
+                paint.maskFilter = if (!HostGraphicsCompat.safeEffects && blurRadius > 0.5f) {
                     BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
                 } else {
                     null

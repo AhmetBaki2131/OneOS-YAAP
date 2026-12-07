@@ -29,6 +29,7 @@ internal object ArtworkTransitions {
         .setAllCornerSizes(28 * activity.resources.displayMetrics.density).build()
 
     fun prepare(activity: Activity) {
+        if (HostGraphicsCompat.safeEffects) return
         fun transform(returning: Boolean) = MaterialContainerTransform().apply {
             addTarget(NAME)
             duration = if (returning) 320L else DURATION
@@ -63,7 +64,7 @@ internal object ArtworkTransitions {
     }
 
     fun bindTarget(activity: Activity, artwork: OsArtworkView) {
-        if (!activity.intent.getBooleanExtra(EXTRA, false)) return
+        if (HostGraphicsCompat.safeEffects || !activity.intent.getBooleanExtra(EXTRA, false)) return
         artwork.transitionName = NAME
         artwork.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -75,7 +76,7 @@ internal object ArtworkTransitions {
     }
 
     fun start(activity: Activity, intent: Intent, artwork: OsArtworkView?, finishSource: Boolean = false) {
-        if (artwork == null || !artwork.isLaidOut || !artwork.isShown) {
+        if (HostGraphicsCompat.safeEffects || artwork == null || !artwork.isLaidOut || !artwork.isShown) {
             activity.startActivity(intent)
             if (finishSource) activity.finish()
             return

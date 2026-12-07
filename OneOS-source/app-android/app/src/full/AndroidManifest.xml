@@ -34,12 +34,7 @@
         <activity android:name=".ui.BootProgressActivity" android:exported="false" />
         <activity android:name=".ui.DebugSettingsActivity" android:exported="false" />
         <activity android:name=".ui.OnboardingActivity" android:exported="false" />
-        <!-- A05 Infinity-X beta: avoid the native Skia/Vulkan RenderThread
-             abort during catalogue drawing. Other activities remain accelerated. -->
-        <activity
-            android:name=".ui.LauncherActivity"
-            android:exported="false"
-            android:hardwareAccelerated="false" />
+        <activity android:name=".ui.LauncherActivity" android:exported="false" />
 
         <!-- Build 2: pick and check the image, prepare the stage, switch, the last session. -->
         <activity
@@ -87,7 +82,6 @@
         <activity
             android:name=".ui.SystemsActivity"
             android:exported="false"
-            android:hardwareAccelerated="false"
             android:label="@string/systems_title"
             android:parentActivityName=".ui.MainActivity" />
 
