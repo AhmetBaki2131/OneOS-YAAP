@@ -19,9 +19,9 @@ directory per guest containing the pinned framework.jar and services.jar.
 | hyper-hk | 3 | exact candidate, 0 after patch; #87 |
 | hyper-f8u | 3 | independent exact candidate, 0 after patch |
 | originos | 3 (stock guest) | already has exact A05F replay; not general M support |
-| x9u-in-1105-sultra | 3 | service initialization and OEM guards need independent review |
-| nothing-a | 3 | service methods and Binder implementation differ |
-| pixelos | 3 | different register allocation and service initialization |
+| x9u-in-1105-sultra | 3 | independent class candidate: 0 missing references; stock framework and camera ABI still required |
+| nothing-a | 3 | independent class candidate: 0 missing references; stock framework and camera/vold ABI still required |
+| pixelos | 3 | independent class candidate: 0 missing references; reviewed v0 init receiver; stock framework and camera parcel ABI still required |
 | oneui95 | 3 | transaction 29 is Samsung setFirewallRuleWifi; must not reuse the common bridge |
 | infinityx | 0 | no network-policy patch necessary based on these inputs |
 | lineage | 0 | no network-policy patch necessary based on these inputs |
@@ -36,3 +36,46 @@ overwriting those classes. One UI 9.5 needs a separately designed policy
 bridge because slot 29 is occupied. Do not disable network services or
 replace the host Tethering APEX to hide an incompatibility. No personal
 device logs are committed.
+
+## Additional exact-input candidates and hardware policy
+
+ColorOS 17, NothingOS and PixelOS now have separate class-level candidate
+builders: `ColorOsNetworkPolicyBridge.java` and
+`RemainingRomNetworkPolicyBridge.java`. Each uses the audited host hashes
+and its own published guest JAR and policy-class hashes, produces 14
+framework replacement/addition classes and one service class, and passes
+signature retention and no-new-unresolved-reference checks. Replaying
+each against its published guarded JARs reduces the missing host Tethering
+references from 3 to 0.
+
+Do not mount the resulting guarded framework on an AOSP host without
+reviewing the original stock framework. The upstream One UI camera patch
+can change Proxy instructions or parcel layout without changing the
+TRANSACTION_* constants. A zero transaction-field difference does NOT
+prove the actual camera wire format is compatible.
+
+`A05StockFrameworkReplay.java` therefore checks the exact reviewed
+canonical preimage on the ROM's own stock framework, replaces only the
+network-policy classes, and verifies that all other classes/resources
+remain identical. `collect_guest_stock_abi.sh` extracts the two stock
+JARs from the selected staged ROM image without booting it or reading
+userdata. The new ColorOS/NothingOS/PixelOS candidates are **offline
+only** until their stock inputs are independently reviewed. Never mount
+an unguarded services.jar; the services candidate retains the published
+OneOS data isolation/installd guards. One UI 9.5's existing Samsung
+policy transactions and service design still need its own bridge;
+OxygenOS 16 has no published equivalent stock framework for the audit.
+
+All eleven choices on A05F/M receive the expanded guest-only hardware
+policy: no added LTE-incompatible 5G/dual-NR flags, Essential Key
+emulation, Infinity-X optical fingerprint ring, fingerprint helper
+paths, Pixel/AOSP doze overlay, or extra Dolby bridge. Actual host face
+feature advertisement is respected, and Nothing's Glyph simulation is
+retained because upstream documented a retry loop when absent. ColorOS's
+original exact 5G feature tags are filtered without stripping VoLTE.
+The return watchdog now records logcat errors and retries the crash
+buffer when empty; guest setup records the original JAR fingerprints.
+No host system graphics, sensors, radio or security settings are changed.
+
+The offline results are not ART verification or proof of successful
+device boot. No raw ROM or user data is committed.

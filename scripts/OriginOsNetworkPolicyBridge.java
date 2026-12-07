@@ -131,16 +131,24 @@ public class OriginOsNetworkPolicyBridge {
   // Per-transport and VPN-lockdown policies use the authentic host routines.
   var impl=new MutableMethodImplementation(method.getImplementation());
   int count=impl.getRegisterCount();int params=method.getParameterTypes().size()+1;
-  int policy=(count-params)+2;need(count-params>=2&&policy<16,"Unexpected setter registers");
+  int policy=(count-params)+2;need(count-params>=1&&policy<16,"Unexpected setter registers");
+  // A compact guest can have one local. The policy parameter is safe to
+  // reuse only on the unconditional throw branch; the original path never
+  // sees a modified argument. Existing two-local candidates are unchanged.
+  int message=count-params>=2?1:policy;
   var go=impl.newLabelForIndex(0);
   var seq=List.<BuilderInstruction>of(new BuilderInstruction31i(Opcode.CONST,0,0x40000),
       new BuilderInstruction23x(Opcode.AND_INT,0,policy,0),new BuilderInstruction21t(Opcode.IF_EQZ,0,go),
-      type(Opcode.NEW_INSTANCE,0,"Ljava/lang/UnsupportedOperationException;"),str(1,"OriginOS: POLICY_REJECT_ALL is not implemented by the guest"),
-      call(Opcode.INVOKE_DIRECT,ref("Ljava/lang/UnsupportedOperationException;","<init>","V","Ljava/lang/String;"),0,1),reg(Opcode.THROW,0));
+      type(Opcode.NEW_INSTANCE,0,"Ljava/lang/UnsupportedOperationException;"),str(message,"OriginOS: POLICY_REJECT_ALL is not implemented by the guest"),
+      call(Opcode.INVOKE_DIRECT,ref("Ljava/lang/UnsupportedOperationException;","<init>","V","Ljava/lang/String;"),0,message),reg(Opcode.THROW,0));
   for(int i=0;i<seq.size();i++)impl.addInstruction(i,seq.get(i));
   return rebuild(method,impl);
  }
  static Map<String,ClassDef> services(Map<String,ClassDef> g,Map<String,ClassDef> h){
+  return services(g,h,1);
+ }
+ // Only exact audited callers may provide a different saved this register.
+ static Map<String,ClassDef> services(Map<String,ClassDef> g,Map<String,ClassDef> h,int vpnSelf){
   var c=require(g,S);var d=require(h,S);var f=fields(c);var m=methods(c);
   var all=fields(d).get("ALL_VALID_TRANSPORTS");
   addField(f,new ImmutableField(S,all.getName(),all.getType(),all.getAccessFlags(),new ImmutableIntEncodedValue(0x1ff),all.getAnnotations(),all.getHiddenApiRestrictions()));
@@ -192,7 +200,8 @@ public class OriginOsNetworkPolicyBridge {
     need(anchor<0,"Multiple app standby anchors");anchor=i;
    }}
   need(anchor>=0,"No app standby anchor");
-  im.addInstruction(anchor+1,call(Opcode.INVOKE_DIRECT,ref(S,"oneosRestoreVpnLockdown","V"),1));
+  need(vpnSelf>=0&&vpnSelf<16,"Unexpected initService receiver");
+  im.addInstruction(anchor+1,call(Opcode.INVOKE_DIRECT,ref(S,"oneosRestoreVpnLockdown","V"),vpnSelf));
   m.put(init,rebuild(m.get(init),im));
   return Map.of(S,merge(c,f,m));
  }

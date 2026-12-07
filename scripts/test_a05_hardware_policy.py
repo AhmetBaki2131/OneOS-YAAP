@@ -65,8 +65,12 @@ class HardwarePolicyTest(unittest.TestCase):
                     self.assertIn("android.hardware.sensor.barometer", mask)
                     for key in ("BIOMETRICS", "FP_OWN", "NFC_APP", "ESIM_MANAGER", "REVERSE_WIRELESS",
                                 "CHARGING_BRIDGE", "AOD", "PANORAMIC_AOD", "VIVO_NRT", "VIVO_EXTRAS",
-                                "HOVER_PROX", "CAM_SENSORS", "WINGCAM", "UNIRENDER", "VIVO_FOLD"):
+                                "HOVER_PROX", "CAM_SENSORS", "WINGCAM", "UNIRENDER", "VIVO_FOLD",
+                                "5G", "DUAL_5G", "ESSENTIAL_KEY", "NT_ESSENTIAL_KEY", "GLYPH",
+                                "FP_SEH_NOLHBM", "FP_TOUCHWATCH", "FP_WAVE", "DOZE", "DOLBY"):
                         self.assertEqual(knobs["ONEOS_GUEST_" + key], "0", key)
+                    self.assertNotIn("ONEOS_GUEST_NT_GLYPH", knobs)
+                    self.assertEqual(knobs["ONEOS_GUEST_FACE_HAL_CAMERA"], "0")
                     self.assertEqual(knobs["ONEOS_GUEST_FORM"], "phone")
                     self.assertEqual(knobs["ONEOS_GUEST_FOLD"], "off")
 
@@ -77,6 +81,31 @@ class HardwarePolicyTest(unittest.TestCase):
             self.assertFalse(KEEP & mask)
             self.assertNotIn("android.hardware.sensor.gyroscope", mask)
             self.assertIn("probe unavailable", log)
+
+    def test_host_face_feature_is_preserved(self):
+        mask, knobs, _ = self.probe("a05-f", features=KEEP | {
+            "android.hardware.touchscreen", "android.hardware.biometrics.face"
+        })
+        self.assertNotIn("android.hardware.biometrics.face", mask)
+        self.assertNotIn("ONEOS_GUEST_FACE_HAL_CAMERA", knobs)
+
+    def test_oplus_radio_filter(self):
+        script = PREPARE.split('    { case "${ONEOS_PROFILE:-}" in', 1)[1]
+        script = 'case "${ONEOS_PROFILE:-}" in' + script.split("      esac", 1)[0] + "      esac"
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "features.xml"
+            f.write_text('<oplus-config>\n'
+                         '  <oplus-feature name="oplus.software.radio.support_5g"/>\n'
+                         '  <oplus-feature name="oplus.software.radio.support_dual_nr" />\n'
+                         '  <oplus-feature name="oplus.software.radio.support_5g_widget"/>\n'
+                         '  <oplus-feature name="oplus.software.radio.volte"/>\n</oplus-config>\n')
+            for profile in ("a05-f", "a05-m", "a36"):
+                result = subprocess.run(["sh", "-c", script], env=dict(os.environ,
+                    ONEOS_PROFILE=profile, FEAT=str(f)), text=True, capture_output=True, check=True).stdout
+                self.assertIn('name="oplus.software.radio.volte"', result)
+                self.assertIn('name="oplus.software.radio.support_5g_widget"', result)
+                self.assertEqual('name="oplus.software.radio.support_5g"' in result, profile == "a36")
+                self.assertEqual('name="oplus.software.radio.support_dual_nr"' in result, profile == "a36")
 
     def test_other_device_not_changed(self):
         mask, knobs, _ = self.probe("f8u", features=KEEP)

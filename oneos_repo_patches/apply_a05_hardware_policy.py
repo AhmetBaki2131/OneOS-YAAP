@@ -42,6 +42,21 @@ case "${ONEOS_PROFILE:-}" in
         export ONEOS_GUEST_REVERSE_WIRELESS=0 ONEOS_GUEST_CHARGING_BRIDGE=0
         export ONEOS_GUEST_AOD=0 ONEOS_GUEST_PANORAMIC_AOD=0 ONEOS_GUEST_DT2W_AOD=0 ONEOS_GUEST_VIVO_AOD=0
         export ONEOS_GUEST_HOVER_PROX=0 ONEOS_GUEST_CAM_SENSORS=0
+        # The A05 is LTE-only, has no separate Essential Key, UDFPS,
+        # or OLED always-on screen. Do not load those optional donor paths.
+        export ONEOS_GUEST_5G=0 ONEOS_GUEST_DUAL_5G=0
+        export ONEOS_GUEST_ESSENTIAL_KEY=0 ONEOS_GUEST_NT_ESSENTIAL_KEY=0
+        export ONEOS_GUEST_GLYPH=0 ONEOS_GUEST_FP_SEH_NOLHBM=0
+        export ONEOS_GUEST_FP_TOUCHWATCH=0 ONEOS_GUEST_FP_WAVE=0
+        export ONEOS_GUEST_DOZE=0
+        # Do not start the extra injected sound-effect process on this host.
+        # Native audio, MusicFX, speakers and Bluetooth remain available.
+        export ONEOS_GUEST_DOLBY=0
+        case " $ONEOS_A05_ABSENT_FEATURES " in
+            *" android.hardware.biometrics.face "*) export ONEOS_GUEST_FACE_HAL_CAMERA=0 ;;
+        esac
+        # NT_GLYPH deliberately stays unchanged: its simulation prevents a
+        # tight retry loop even without any physical Glyph light hardware.
         # The optional Vivo transition worker can retry 30 times and
         # accesses a Vivo-specific kernel node absent from the A05.
         export ONEOS_GUEST_VIVO_NRT=0 ONEOS_GUEST_VIVO_BLUR=0
@@ -127,10 +142,51 @@ def replace_once(source, anchor, replacement):
     return source.replace(anchor, replacement)
 
 def patch_switch(source):
-    return replace_once(source, SWITCH_ANCHOR, SWITCH_ANCHOR + SWITCH_BLOCK)
+    result = replace_once(source, SWITCH_ANCHOR, SWITCH_ANCHOR + SWITCH_BLOCK)
+    # Do not produce an empty success file if the comma-separated buffer
+    # option is rejected by a host logcat. Use separate buffer arguments,
+    # record stderr and fall back to the crash buffer. The return remains bounded.
+    old = 'timeout 15 logcat -b main,system,crash -d -t 6000 > $STAGE/guest_death_logcat.log 2>/dev/null'
+    new = (r'timeout 8 logcat -b crash -b system -b main -d -t 6000 > $STAGE/guest_death_logcat.log 2>$STAGE/guest_death_capture.log'
+           '\n                    [ -s $STAGE/guest_death_logcat.log ] || timeout 4 logcat -b crash -d -t 1000 > $STAGE/guest_death_logcat.log 2>>$STAGE/guest_death_capture.log')
+    return replace_once(result, old, new)
 
 def patch_prepare(source):
-    return replace_once(source, PREPARE_ANCHOR, PREPARE_BLOCK + PREPARE_ANCHOR)
+    result = replace_once(source, PREPARE_ANCHOR, PREPARE_BLOCK + PREPARE_ANCHOR)
+    # Existing upstream code adds feature declarations but never removes the
+    # original donor's LTE-incompatible NR declarations. Filter only exact
+    # self-closing tags from the guest copy, not unrelated Oplus features.
+    anchor = r'''    { grep -v '</oplus-config>' "$FEAT"
+      for f in $ADDED; do echo "    <oplus-feature name=\"$f\"/>"; done'''
+    replacement = r'''    { case "${ONEOS_PROFILE:-}" in
+          a05-f|a05-m)
+              sed -e '/<\/oplus-config>/d' \
+                  -e '/^[[:space:]]*<oplus-feature name="oplus\.software\.radio\.support_5g"[[:space:]]*\/>[[:space:]]*$/d' \
+                  -e '/^[[:space:]]*<oplus-feature name="oplus\.software\.radio\.support_dual_nr"[[:space:]]*\/>[[:space:]]*$/d' "$FEAT"
+              ;;
+          *) grep -v '</oplus-config>' "$FEAT" ;;
+      esac
+      for f in $ADDED; do echo "    <oplus-feature name=\"$f\"/>"; done'''
+    result = replace_once(result, anchor, replacement)
+    # Hash original guest files before the first framework/services bind.
+    # Setup logs contain just static binary fingerprints, not user data.
+    before_services = 'guarded_services="$STAGE/services_patched.jar"'
+    snapshot = r'''# A05 static ABI fingerprints before the guarded framework/services overlays.
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        if [ -d "$ROOTFS/system/framework" ] && [ ! -L "$ROOTFS/system" ] &&
+           [ ! -L "$ROOTFS/system/framework" ]; then
+            for a05_jar in framework.jar services.jar; do
+                a05_file="$ROOTFS/system/framework/$a05_jar"
+                if [ -f "$a05_file" ] && [ ! -L "$a05_file" ]; then
+                    echo "A05 original guest ABI: $($BB sha256sum "$a05_file" 2>/dev/null)"
+                fi
+            done
+        fi
+        ;;
+esac
+'''
+    return replace_once(result, before_services, snapshot + before_services)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
