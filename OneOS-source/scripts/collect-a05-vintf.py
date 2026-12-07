@@ -15,6 +15,29 @@ PROPERTIES = (
     "ro.board.first_api_level", "ro.boot.product.hardware.sku", "ro.boot.product.vendor.sku",
     "ro.boot.product.odm.sku",
 )
+SERVICE_CONTEXT_FILES = (
+    "/system/etc/selinux/plat_service_contexts",
+    "/system_ext/etc/selinux/system_ext_service_contexts",
+    "/product/etc/selinux/product_service_contexts",
+    "/vendor/etc/selinux/vendor_service_contexts",
+    "/odm/etc/selinux/odm_service_contexts",
+)
+VOLD_SERVICES = {"gvld", "vold", "android.system.vold.IVold/default", "*"}
+
+
+def vold_service_contexts(run):
+    files_read = []
+    entries = []
+    for path in SERVICE_CONTEXT_FILES:
+        result = run("exec-out", "cat", path)
+        if result.returncode:
+            continue
+        files_read.append(path)
+        for line in result.stdout.decode().splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[0] in VOLD_SERVICES:
+                entries.append({"file": path, "service": fields[0], "context": fields[1]})
+    return {"readable_files": files_read, "entries": entries}
 
 
 def collect(adb, output):
@@ -66,6 +89,7 @@ def collect(adb, output):
             "properties": properties,
             "kernel": kernel,
             "selinux": selinux,
+            "vold_service_contexts": vold_service_contexts(run),
             "vintf_sources": sources,
             "kernel_config_collected": has_config,
             "aidl_services_collected": services.returncode == 0,
