@@ -1,0 +1,59 @@
+name: Publish signed OneOS 0.5.76 Beta
+
+on:
+  push:
+    branches: [publish/oneos-0.5.76-beta]
+    paths:
+      - .github/workflows/publish-oneos-0576-beta.yml
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wait for and verify successful original build
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run watch 47788833001 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47788833001" | jq -e '.conclusion == "success" and .head_sha == "11393b0d71c975ab335c9626551915299ba103df" and .head_branch == "experimental/magicos11-a05"' >/dev/null
+      - name: Download and validate signed artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download 47788833001 --repo "$GITHUB_REPOSITORY" --name OneOS-CustomROM-A05-APKs --dir release
+          cd release
+          test -s OneOS-0.5.76.apk
+          test -s OneOS-Probe-0.5.76.apk
+          test -s OneOS-Guest-0.5.76.apk
+          jq -e '.versionName == "0.5.76" and .versionCode == 244 and .apk == "https://github.com/AhmetBaki2131/OneOS-YAAP/releases/download/v0.5.76/OneOS-0.5.76.apk"' update.json >/dev/null
+          test "$(stat -c %s OneOS-0.5.76.apk)" = "$(jq -r .bytes update.json)"
+          test "$(sha256sum OneOS-0.5.76.apk | cut -d' ' -f1)" = "$(jq -r .sha256 update.json)"
+      - name: Verify permanent signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          signer="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          test -x "$signer"
+          for apk in release/*.apk; do
+            "$signer" verify --verbose --print-certs "$apk" > cert.txt
+            grep -F 'certificate SHA-256 digest: adbb4b392666b3e5b8452d74289427f19d4de042aa45c01aaa4f7a6052bba8c0' cert.txt
+          done
+          cd release
+          sha256sum *.apk update.json > SHA256SUMS.txt
+      - name: Publish beta without modifying stable auto-update channel
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v0.5.76 \
+            release/OneOS-0.5.76.apk release/OneOS-Probe-0.5.76.apk release/OneOS-Guest-0.5.76.apk release/update.json release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target 11393b0d71c975ab335c9626551915299ba103df --prerelease --latest=false \
+            --title 'OneOS 0.5.76 Beta — Galaxy A05' \
+            --notes 'Experimental build from Actions run #69 (versionCode 244). Signed with the permanent OneOS-YAAP certificate. Includes experimental MagicOS 11 Composer3 compatibility and root test process cleanup work. Device boot and hardware functionality are not confirmed. This beta does not replace the stable auto-update channel.'
+          gh release view v0.5.76 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets
