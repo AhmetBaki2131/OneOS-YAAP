@@ -35,7 +35,7 @@ dep a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26 com/google/
 dep 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7 com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar "$MAVEN"
 CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
 javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java"
-java_replay() { java -Xmx3g -cp "$CP" ReplayOriginOsBridge "$@"; }
+java_replay() { java -Duser.timezone=UTC -Xmx3g -cp "$CP" ReplayOriginOsBridge "$@"; }
 FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
 if [ -n "$BASES" ]; then
     cp "$BASES/framework_patched.jar" "$WORK/framework.jar"
@@ -54,6 +54,6 @@ rebuild() {
     java_replay "$mode" "$WORK/$n.jar" "$WORK/$n.patch.dex" "$OUT/$n.jar" "$D/$n.classes.txt" "$D/$n.remove.txt" "$SDK/build-tools/36.0.0/zipalign"
     echo "$outsha  $OUT/$n.jar" | sha256sum -c -
 }
-rebuild framework 9402010086e4be1d71467649816543bd30952872f5cfa985d18915b1bf21f444 9d34be78e14d4d0242c1f430e27af7b05038f5878879a0cfba55e368da62671b a4feb6b90ca4b07d44bb4a8d94349fe65c73396b10ca4c7b0e1d3dacdcf97bbb
+rebuild framework 9402010086e4be1d71467649816543bd30952872f5cfa985d18915b1bf21f444 9d34be78e14d4d0242c1f430e27af7b05038f5878879a0cfba55e368da62671b f110fd285631e7db0cb73de92dcf58dd5ce67eac345d3dec4a0173434437e9be
 rebuild services 67409615776f1000d83387d6197d1989c5fb49130ca66fa5e03fbeee14d096b1 4f8b7b803f33b36baee4f419e123d64ab9ced8cf16e865a08ab15af382c1bf09 33b5b3883c9987fd852d5284103b2d7741afdf0e1b04f5b7d8b7d4978de2058e
 echo "Verified deterministic framework and guarded services replay."

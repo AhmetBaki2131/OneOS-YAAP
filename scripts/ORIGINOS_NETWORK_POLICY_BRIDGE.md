@@ -74,9 +74,9 @@ non-DEX resources with the published guarded input, and verifies that the
 retained replacements match the old audited delta exactly. It checks the
 multi-window initializer's true flag before and after the replay.
 
-New public replay framework SHA-256:
-`a4feb6b90ca4b07d44bb4a8d94349fe65c73396b10ca4c7b0e1d3dacdcf97bbb`
+New public replay framework SHA-256 (UTC):
+`f110fd285631e7db0cb73de92dcf58dd5ce67eac345d3dec4a0173434437e9be`
 
-The old services output hash remains unchanged. Static verification does not
+The initial local pin used Europe/Istanbul's historical UTC+02:00 ZIP timestamps. The CI replay uses UTC; reconstructing the same audited framework locally with UTC reproduced its exact hash. Changing only the DOS timestamps in the local and central ZIP headers reproduces the old pin. Java's time zone is now explicitly pinned to UTC. The old services output hash remains unchanged. Static verification does not
 establish device boot or runtime correctness; other compatibility failures may
 remain.

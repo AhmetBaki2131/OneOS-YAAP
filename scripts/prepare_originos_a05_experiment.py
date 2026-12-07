@@ -28,7 +28,7 @@ CANDIDATE = {
 }
 
 REPLAY_CANDIDATE = {
-    "framework_patched.jar": ("framework.jar", "a4feb6b90ca4b07d44bb4a8d94349fe65c73396b10ca4c7b0e1d3dacdcf97bbb"),
+    "framework_patched.jar": ("framework.jar", "f110fd285631e7db0cb73de92dcf58dd5ce67eac345d3dec4a0173434437e9be"),
     "services_patched.jar": ("services.jar", "33b5b3883c9987fd852d5284103b2d7741afdf0e1b04f5b7d8b7d4978de2058e"),
 }
 
