@@ -2,6 +2,7 @@ package com.fahadali.oneos.session
 
 import android.content.Context
 import com.fahadali.oneos.core.model.Debloat
+import com.fahadali.oneos.core.model.Profiles
 import com.fahadali.oneos.core.root.RootScript
 import com.fahadali.oneos.core.root.RootShell
 
@@ -26,12 +27,16 @@ object Debloater {
         ctx.applicationContext.assets.open(Debloat.ASSET).bufferedReader().use { Debloat.parse(it.readText()) }
     }.getOrDefault(emptyList()).also { cache = it }
 
-    /** [image]'s apps, Safe first. */
-    fun apps(ctx: Context, image: String): List<Debloat.App> = Debloat.forImage(all(ctx), image)
+    private fun checkedProfile(): String? =
+        StageCheck.state.result?.facts?.let { Profiles.resolve(it).profile?.id }
+
+    /** [image]'s apps, Safe first. A05 diagnostic needs a resolved profile. */
+    fun apps(ctx: Context, image: String, profileId: String? = checkedProfile()): List<Debloat.App> =
+        Debloat.forImage(all(ctx), image, profileId)
 
     /** The packages ticked for [image] that its list still offers. */
-    fun hidden(ctx: Context, image: String): Set<String> {
-        val offered = apps(ctx, image).mapTo(HashSet()) { it.pkg }
+    fun hidden(ctx: Context, image: String, profileId: String? = checkedProfile()): Set<String> {
+        val offered = apps(ctx, image, profileId).mapTo(HashSet()) { it.pkg }
         return prefs(ctx).getStringSet(key(image), emptySet())!!.filterTo(HashSet()) { it in offered }
     }
 
@@ -46,9 +51,12 @@ object Debloater {
      * Before a start of [image] (LaunchJob): root's list becomes the ticked apps' folders. Returns how many apps
      * the start hides, or null when root refused (the reason is logged; the start goes on with the list root had).
      */
-    fun beforeLaunch(ctx: Context, image: String): Int? {
+    fun beforeLaunch(ctx: Context, image: String, profileId: String? = checkedProfile()): Int? {
         val app = ctx.applicationContext
-        val apps = apps(app, image).let { list -> val h = hidden(app, image); list.filter { it.pkg in h } }
+        val apps = apps(app, image, profileId).let { list ->
+            val h = hidden(app, image, profileId)
+            list.filter { it.pkg in h }
+        }
         val bytes = Debloat.listText(apps).toByteArray()
         val reply = runCatching {
             RootVerbs.run(

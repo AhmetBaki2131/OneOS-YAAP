@@ -3841,7 +3841,9 @@ while true; do
             # data/oneos_debloat_off holds apps an earlier test build only turned off; they are turned on again
             # once no longer listed, or uninstalled while still listed.
             DBW=''
-            [ -s $STAGE/debloat.list ] && [ ! -L $STAGE/debloat.list ] && DBW=\$(cut -f1 $STAGE/debloat.list | grep -E '^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+\$' | sort -u)
+            # UpSlide is a temporary A05 diagnostic mount; never uninstall its
+            # updated package or erase its guest settings/data during debloat cleanup.
+            [ -s $STAGE/debloat.list ] && [ ! -L $STAGE/debloat.list ] && DBW=\$(cut -f1 $STAGE/debloat.list | grep -E '^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+\$' | grep -v -x -F com.vivo.upslide | sort -u)
             DBO=$STAGE/data/oneos_debloat_off
             if [ -L \$DBO ]; then
                 echo '[UI Activator] Debloat: data/oneos_debloat_off is a link, not made by OneOS; left alone'

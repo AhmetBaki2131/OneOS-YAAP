@@ -10391,6 +10391,18 @@ if [ -s "$STAGE/debloat.list" ] && [ ! -L "$STAGE/debloat.list" ] && [ "${ONEOS_
     DB_N=0; DB_LISTED=0; DB_ABSENT=0
     while IFS="$DB_TAB" read -r db_pkg db_path || [ -n "$db_pkg" ]; do
         [ -n "$db_pkg" ] || continue
+        # UpSlide is a risky A05 OriginOS-only diagnostic, not an ordinary
+        # debloat item. Even a stale list from a failed write cannot hide it
+        # on other staged systems. Do not touch the guest image itself.
+        if [ "$db_pkg" = com.vivo.upslide ]; then
+            db_mark="$STAGE/.oneos_stage"
+            [ -f "$db_mark" ] && [ ! -L "$db_mark" ] &&
+                grep -Eq '^  "profile": "a05-[fm]",$' "$db_mark" &&
+                grep -Eq '^  "image": "originos7-pd2609ma",$' "$db_mark" &&
+                [ "$db_path" = /system/priv-app/UpSlide ] || {
+                    echo "Debloat: UpSlide diagnostic not allowed for this stage"; continue;
+                }
+        fi
         DB_LISTED=$((DB_LISTED + 1))
         [ $DB_LISTED -le 600 ] || { echo "Debloat: more than 600 lines, the rest left alone"; break; }
         case "$db_pkg" in *[!A-Za-z0-9._]*|.*|*.|*..*) echo "Debloat: line $DB_LISTED names no package, left alone"; continue ;; esac

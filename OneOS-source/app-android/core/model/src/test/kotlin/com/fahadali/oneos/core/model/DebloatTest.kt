@@ -51,6 +51,22 @@ class DebloatTest {
     }
 
     @Test
+    fun upSlideCrashDiagnosticIsOnlyOfferedForA05OriginOs() {
+        val image = "originos7-pd2609ma"
+        assertTrue(Debloat.forImage(emptyList(), image).isEmpty())
+        assertTrue(Debloat.forImage(emptyList(), image, "s24").isEmpty())
+        assertTrue(Debloat.forImage(emptyList(), "another-image", "a05-f").isEmpty())
+        for (profile in listOf("a05-f", "a05-m")) {
+            val app = Debloat.forImage(emptyList(), image, profile).single()
+            assertEquals(Debloat.Rating.CAUTION, app.rating)
+            assertEquals("com.vivo.upslide", app.pkg)
+            assertTrue(app.folders.all(Debloat::pathOk))
+            assertEquals("com.vivo.upslide\t/system/priv-app/UpSlide\n", Debloat.listText(listOf(app)))
+            assertEquals("", Debloat.listText(emptyList()))
+        }
+    }
+
+    @Test
     fun groupsByWhoMadeTheApp() {
         assertEquals(Debloat.Group.MAKER, Debloat.group("com.miui.player"))
         assertEquals(Debloat.Group.MAKER, Debloat.group("com.sec.android.app.voicenote"))

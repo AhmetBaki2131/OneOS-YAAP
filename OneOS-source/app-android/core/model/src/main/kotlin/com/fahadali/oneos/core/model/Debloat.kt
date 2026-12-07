@@ -68,9 +68,22 @@ object Debloat {
             mystic = c.size == 8 && c[7] == "m")
     }.toList()
 
-    /** [image]'s apps, Safe first, each by label. */
-    fun forImage(all: List<App>, image: String): List<App> =
-        all.filter { image in it.images }.sortedWith(compareBy<App>({ it.rating }, { it.label.lowercase() }, { it.pkg }))
+    // A05 experimental troubleshooting only. UpSlide is intentionally excluded
+    // from the upstream debloat asset: it supplies gesture navigation and panels.
+    // Expose it only as an explicit, reversible diagnostic choice, never preselected.
+    private val a05UpSlide = App(
+        Rating.CAUTION, "com.vivo.upslide", "UpSlide (A05 crash test)", 28L * 1024,
+        setOf("originos7-pd2609ma"), listOf("/system/priv-app/UpSlide"),
+        "Experimental: stops the recurring UpSlide crash loop. Gesture navigation, recents and side panels may stop working. Restore all before the next switch if the guest becomes unusable.",
+    )
+
+    /** [image]'s apps, Safe first, each by label. A05 diagnostic is opt-in. */
+    fun forImage(all: List<App>, image: String, profileId: String? = null): List<App> {
+        val apps = all.filter { image in it.images }
+        val offered = if (profileId in setOf("a05-f", "a05-m") && image in a05UpSlide.images)
+            apps.filterNot { it.pkg == a05UpSlide.pkg } + a05UpSlide else apps
+        return offered.sortedWith(compareBy<App>({ it.rating }, { it.label.lowercase() }, { it.pkg }))
+    }
 
     /** Root's `debloat` stdin for [apps]: one `<package> TAB <folder>` line per folder; empty = hide nothing. */
     fun listText(apps: Collection<App>): String =

@@ -190,7 +190,7 @@ jobs:
         working-directory: OneOS/app-android
         run: |
           chmod +x gradlew
-          ./gradlew :core:model:test --tests "*AndroidHostMatrixTest" --tests "*GraphicsCompatibilityTest" --console=plain
+          ./gradlew :core:model:test --tests "*AndroidHostMatrixTest" --tests "*GraphicsCompatibilityTest" --tests "*DebloatTest" --console=plain
 
       - name: Full JVM model test audit
         continue-on-error: true
