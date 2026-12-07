@@ -159,6 +159,18 @@ jobs:
           python3 yaap/scripts/prepare_originos_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/originos-candidate" --public-replay
           bash -n OneOS/switcher/assets/guest_prepare.sh
 
+      - name: Reconstruct and audit HyperOS Global A05 network-policy candidate
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          python3 -m unittest discover -s yaap/scripts -p test_hyperos_hk_a05.py -v
+          JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH" \
+            bash yaap/scripts/replay_hyperos_hk_a05_bridge.sh "$RUNNER_TEMP/hyperos-hk-candidate" "$SDK_ROOT"
+          python3 yaap/scripts/prepare_hyperos_hk_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/hyperos-hk-candidate" --check
+          python3 yaap/scripts/prepare_hyperos_hk_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/hyperos-hk-candidate"
+          bash -n OneOS/switcher/assets/oneos_switch.sh
+          bash -n OneOS/switcher/assets/guest_prepare.sh
+
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
@@ -327,7 +339,8 @@ jobs:
           OriginOS transition crash fix: preserve both start/finish transition paths when VivoSensorImpl is not yet available; notify the sensor normally when present. Offline class and resource audit passed; no live boot verification yet.
           A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
           Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
-          Only for the exact audited host/guest hashes. Other OriginOS profiles are blocked. Not a stable update."
+          HyperOS 4 Global (hyper-hk): fixes the captured ConnectivityService missing AllowedTransportsCallback and notifyDenylistChanged ABI using a separate exact class-level bridge. A05F/M only when all host ABI hashes match; no graphics changes and no host APEX replacement. Original Xiaomi and OneOS guards audited; real boots not verified.
+          Only for the exact audited host/guest hashes. OriginOS is still A05F-only. Not a stable update."
           gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "OneOS ${ONEOS_VERSION_NAME} OriginOS A05 Beta" --notes "$NOTES"
