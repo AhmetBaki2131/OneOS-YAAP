@@ -45,11 +45,11 @@ The input checks and source anchors passed against the supplied files and reposi
 
 ## Signed A05 test prerelease build
 
-The experimental branch can reconstruct the same class bodies and resources from the two exact, already published OneOS overlay JARs with small class-level Zstandard deltas. No uploaded ROM JAR or donor archive is checked into GitHub. The replay removes only the two OneOS Vivo helper classes that are absent from the original, unbound AOSP guest framework and restores the original guest camera/telephony/configuration classes. All 39,247 framework and 22,890 guarded services class definitions (per JAR) and 156 non-DEX resources match the original audited candidate, including its policy bridge. The replay uses deterministic ZIP metadata and separately pinned output SHA-256 hashes; --public-replay selects these exact hashes when preparing the isolated build.
+The experimental branch can reconstruct the same class bodies and resources from the two exact, already published OneOS overlay JARs with small class-level Zstandard deltas. No uploaded ROM JAR or donor archive is checked into GitHub. The original 0.5.77–0.5.81 replay removed two Vivo helper classes and restored stock guest camera/telephony/configuration classes. Its 39,247 framework and 22,890 guarded services class definitions and 156 non-DEX resources matched the earlier candidate. The home-start regression correction below supersedes that framework replay; the services replay remains unchanged. The replay uses deterministic ZIP metadata and separately pinned output SHA-256 hashes; --public-replay selects these exact hashes when preparing the isolated build.
 
 The branch-specific workflow rebuilds and verifies the exact inputs, requires the existing permanent signing certificate, runs the signed APK staging audit and publishes only a separately named prerelease, not latest, with no updater manifest. The Android host and OriginOS guest bytes are checked before either JAR can be mounted in the guest. Device/ART boot and network policy behavior remain unverified.
 
-## Home-start regression correction (0.5.82 candidate)
+## Home-start regression correction
 
 A05 logs from 0.5.81 show that the network-policy bridge mounted, ART compiled,
 and SystemServer started ActivityManager and PackageManager. The captured
