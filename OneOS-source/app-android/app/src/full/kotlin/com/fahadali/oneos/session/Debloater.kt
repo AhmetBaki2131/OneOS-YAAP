@@ -1,6 +1,7 @@
 package com.fahadali.oneos.session
 
 import android.content.Context
+import android.os.Build
 import com.fahadali.oneos.core.model.Debloat
 import com.fahadali.oneos.core.model.Profiles
 import com.fahadali.oneos.core.root.RootScript
@@ -27,8 +28,20 @@ object Debloater {
         ctx.applicationContext.assets.open(Debloat.ASSET).bufferedReader().use { Debloat.parse(it.readText()) }
     }.getOrDefault(emptyList()).also { cache = it }
 
-    private fun checkedProfile(): String? =
-        StageCheck.state.result?.facts?.let { Profiles.resolve(it).profile?.id }
+    // The debloat catalogue can be opened before StageCheck has completed
+    // (including after a process restart). Do not hide the diagnostic in that
+    // case. This fallback is for display/preferences only: LaunchJob always
+    // supplies its freshly resolved profile, and guest_prepare verifies the
+    // staged profile and image before mounting UpSlide.
+    private fun checkedProfile(): String? {
+        StageCheck.state.result?.facts?.let { Profiles.resolve(it).profile?.id }?.let { return it }
+        if (!Build.DEVICE.orEmpty().trim().equals("a05m", ignoreCase = true)) return null
+        val model = Build.MODEL.orEmpty().trim()
+        val bootloader = Build.BOOTLOADER.orEmpty().trim()
+        return sequenceOf(model, "SM-${bootloader.take(5)}")
+            .mapNotNull { Profiles.resolve(it, "a05m", "MT6768").profile?.id }
+            .firstOrNull { it == "a05-f" || it == "a05-m" }
+    }
 
     /** [image]'s apps, Safe first. A05 diagnostic needs a resolved profile. */
     fun apps(ctx: Context, image: String, profileId: String? = checkedProfile()): List<Debloat.App> =
