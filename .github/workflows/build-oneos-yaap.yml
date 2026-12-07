@@ -198,6 +198,7 @@ jobs:
           assert not bad, f"CRLF found in shell/list assets: {bad}"
           print("LF line ending check OK")
           PY
+          python3 ../scripts/test-renderengine-props.py
           ./gradlew :core:root:testDebugUnitTest --tests "*ReadOnlyListsTest" --tests "*StageAuditTest" --tests "*EditionsTest" --console=plain
 
       - name: Build signed release guest manager APK and stage it

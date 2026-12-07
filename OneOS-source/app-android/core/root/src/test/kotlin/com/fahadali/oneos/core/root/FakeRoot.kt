@@ -216,10 +216,7 @@ class FakeRoot(
                 }
                 return Run(p.exitValue(), stdout.readText(), stderr.readText())
             } finally {
-                if (p.isAlive) {
-                    p.descendants().use { children -> children.forEach { it.destroyForcibly() } }
-                    p.destroyForcibly()
-                }
+                if (p.isAlive) p.destroyForcibly()
             }
         } finally {
             io.deleteRecursively()
