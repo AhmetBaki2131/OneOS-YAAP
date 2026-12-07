@@ -149,7 +149,7 @@ class SetupProgressFragment : Fragment() {
         view.findViewById<androidx.core.widget.NestedScrollView>(R.id.setup_scroll).apply {
             isNestedScrollingEnabled = false
             clipToPadding = false
-            seslSetFadingEdgeEnabled(true)
+            seslSetFadingEdgeEnabled(SeslRenderCompatibility.fadingEdgesEnabled)
             seslSetFadingEdgeColor(requireContext().getColor(R.color.oneos_page_background))
             seslSetFadingEdgeWindowBottomAlignment(false)
             seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)

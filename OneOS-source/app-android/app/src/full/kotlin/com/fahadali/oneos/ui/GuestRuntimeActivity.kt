@@ -79,7 +79,7 @@ class GuestRuntimeActivity : EdgeToEdgeActivity() {
         }
         toolbar.findViewById<View>(dev.oneuiproject.oneui.design.R.id.tbl_bottom_corners).visibility = View.GONE
         val scroll = findViewById<NestedScrollView>(R.id.guest_modules_scroll)
-        scroll.seslSetFadingEdgeEnabled(true)
+        scroll.seslSetFadingEdgeEnabled(SeslRenderCompatibility.fadingEdgesEnabled)
         scroll.seslSetFadingEdgeColor(getColor(R.color.preboot_page))
         scroll.seslSetFadingEdgeWindowBottomAlignment(true)
         scroll.seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)

@@ -35,7 +35,8 @@ class AnimatedTitleView @JvmOverloads constructor(
         typeface = dev.oneuiproject.oneui.utils.getBoldFont()
     }
     @get:androidx.annotation.ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
-    private val usesHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    private val usesHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        SeslRenderCompatibility.renderEffectBlurEnabled
     private val lettersLayer = TitleLayer(context, titlePaint)
     private val hardwareGlyphLayers = mutableListOf<HardwareGlyphLayer>()
     private var elapsedMs = Float.MAX_VALUE
@@ -324,7 +325,9 @@ class AnimatedTitleView @JvmOverloads constructor(
             invalidate()
         }
 
-        init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
+        init {
+            if (SeslRenderCompatibility.renderEffectBlurEnabled) setLayerType(LAYER_TYPE_SOFTWARE, null)
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -341,7 +344,7 @@ class AnimatedTitleView @JvmOverloads constructor(
                 )
                 paint.alpha = (alpha * 255).toInt()
                 val blurRadius = (GLYPH_BLUR_RADIUS_PX * (1f - movement)).coerceAtLeast(0f)
-                paint.maskFilter = if (blurRadius > 0.5f) {
+                paint.maskFilter = if (SeslRenderCompatibility.renderEffectBlurEnabled && blurRadius > 0.5f) {
                     BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
                 } else {
                     null

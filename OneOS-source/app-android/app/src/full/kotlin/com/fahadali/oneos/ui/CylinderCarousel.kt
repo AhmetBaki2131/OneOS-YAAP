@@ -193,6 +193,9 @@ internal object CylinderCarousel {
             child.rotationY = turn
             child.alpha = alpha
             (child.foreground as? GradientDrawable)?.alpha = (255 * shade).toInt()
+            if (!SeslRenderCompatibility.renderEffectBlurEnabled || !child.isHardwareAccelerated) {
+                level = 0
+            }
             if (blurLevels[child] != level) {
                 blurLevels[child] = level
                 val blur = MAX_BLUR_DP * density * level / 4f

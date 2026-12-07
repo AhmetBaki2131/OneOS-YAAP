@@ -1,3 +1,13 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.Label
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 import java.security.MessageDigest
 import java.util.Properties
 import java.util.zip.ZipFile
@@ -792,8 +802,48 @@ abstract class ProbeApkCheckTask : DefaultTask() {
     }
 }
 
+// SESL pairs prepare/render around child drawing. Skip both on software Canvas
+// so a RuntimeShader is never recorded and no layer is left on the save stack.
+abstract class SeslFadingCanvasGuard : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: ClassData): Boolean =
+        classData.className == "androidx.core.util.SeslFadingEdgeHelperImpl"
+
+    override fun createClassVisitor(classContext: ClassContext, next: ClassVisitor): ClassVisitor =
+        object : ClassVisitor(Opcodes.ASM9, next) {
+            override fun visitMethod(
+                access: Int, name: String, descriptor: String,
+                signature: String?, exceptions: Array<out String>?,
+            ): MethodVisitor? {
+                val method = super.visitMethod(access, name, descriptor, signature, exceptions)
+                if (method == null || access and Opcodes.ACC_STATIC != 0 ||
+                    name !in setOf("prepareFadingEffect", "renderFadingEffect") ||
+                    !descriptor.startsWith("(Landroid/graphics/Canvas;") ||
+                    !descriptor.endsWith(")V")
+                ) return method
+                return object : MethodVisitor(Opcodes.ASM9, method) {
+                    override fun visitCode() {
+                        super.visitCode()
+                        val hardware = Label()
+                        visitVarInsn(Opcodes.ALOAD, 1)
+                        visitMethodInsn(Opcodes.INVOKEVIRTUAL, "android/graphics/Canvas",
+                            "isHardwareAccelerated", "()Z", false)
+                        visitJumpInsn(Opcodes.IFNE, hardware)
+                        visitInsn(Opcodes.RETURN)
+                        visitLabel(hardware)
+                    }
+                }
+            }
+        }
+}
+
 androidComponents {
     onVariants { variant ->
+        variant.instrumentation.transformClassesWith(
+            SeslFadingCanvasGuard::class.java, InstrumentationScope.ALL,
+        ) {}
+        variant.instrumentation.setAsmFramesComputationMode(
+            FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS,
+        )
         when (variant.flavorName) {
             // Only OneOS carries the package sets and the session scripts.
             "full" -> {

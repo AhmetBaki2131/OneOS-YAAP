@@ -95,7 +95,7 @@ class EnvironmentActivity : EdgeToEdgeActivity() {
         }
         findViewById<NestedScrollView>(R.id.environment_scroll).apply {
             isNestedScrollingEnabled = !resources.getBoolean(R.bool.home_two_pane)
-            seslSetFadingEdgeEnabled(true)
+            seslSetFadingEdgeEnabled(SeslRenderCompatibility.fadingEdgesEnabled)
             seslSetFadingEdgeColor(getColor(R.color.preboot_page))
             seslSetFadingEdgeWindowBottomAlignment(nativeToolbar != null)
             seslSetAllowTopFadingEdgeWithoutEdgeToEdge(true)
@@ -113,7 +113,7 @@ class EnvironmentActivity : EdgeToEdgeActivity() {
             scroll.invalidate()
             if (scroll.paddingBottom != clearance) {
                 scroll.setPadding(scroll.paddingLeft, scroll.paddingTop, scroll.paddingRight, clearance)
-                scroll.seslSetFadingEdgeEnabled(true, dp(24), fadeHeight)
+                scroll.seslSetFadingEdgeEnabled(SeslRenderCompatibility.fadingEdgesEnabled, dp(24), fadeHeight)
             }
         }
         if (newLook) {

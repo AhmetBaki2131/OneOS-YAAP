@@ -67,7 +67,7 @@ internal object SeslToolbarCompatibility {
         descendants(root).filter { it.id == dev.oneuiproject.oneui.design.R.id.tbl_bottom_corners }
             .forEach { it.visibility = View.GONE }
         val fadingViews = WeakHashMap<View, Boolean>()
-        fun enableNativeFadingEdges() {
+        fun configureNativeFadingEdges() {
             for (view in descendants(root)) {
                 if (view.id == dev.oneuiproject.oneui.design.R.id.tbl_bottom_corners) {
                     if (view.visibility != View.GONE) view.visibility = View.GONE
@@ -75,13 +75,13 @@ internal object SeslToolbarCompatibility {
                 }
                 if (fadingViews.containsKey(view)) continue
                 when (view) {
-                    is NestedScrollView -> view.seslSetFadingEdgeEnabled(true)
+                    is NestedScrollView -> view.seslSetFadingEdgeEnabled(SeslRenderCompatibility.fadingEdgesEnabled)
                     is RecyclerView -> {
                         // The catalogue is a horizontal, edge-to-edge pager. Native
                         // vertical overflow fades belong only to scrolling pages.
                         val horizontal = (view.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
                             ?.orientation == RecyclerView.HORIZONTAL
-                        view.seslSetFadingEdgeEnabled(!horizontal)
+                        view.seslSetFadingEdgeEnabled(SeslRenderCompatibility.fadingEdgesEnabled && !horizontal)
                     }
                     else -> continue
                 }
@@ -91,9 +91,11 @@ internal object SeslToolbarCompatibility {
                 androidx.core.view.ViewCompat.requestApplyInsets(view)
             }
         }
-        enableNativeFadingEdges()
+        configureNativeFadingEdges()
         // Preference fragments and lazy queue content attach their lists later.
-        root.viewTreeObserver.addOnGlobalLayoutListener { enableNativeFadingEdges() }
+        root.viewTreeObserver.addOnGlobalLayoutListener { configureNativeFadingEdges() }
+        // Keep the wrapper's normal toolbar and its actions in place on the affected host.
+        if (!SeslRenderCompatibility.floatingToolbarEnabled) return
         val appBars = descendants(root).filterIsInstance<AppBarLayout>().toList()
         for (appBar in appBars) {
             val coordinator = appBar.parent as? CoordinatorLayout ?: continue
