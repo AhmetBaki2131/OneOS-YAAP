@@ -202,6 +202,28 @@ def hal_inventory(roots):
     return records
 
 
+def composer3_declarations(records):
+    declarations = []
+    for record in records:
+        if (
+            record["schema"] != "manifest"
+            or record["name"] != "android.hardware.graphics.composer3"
+            or record["format"] != "aidl"
+            or not record["source"].startswith(("/vendor/", "/odm/"))
+        ):
+            continue
+        default_instance = "IComposer/default" in record["fqnames"] or any(
+            interface["name"] == "IComposer" and "default" in interface["instances"]
+            for interface in record["interfaces"]
+        )
+        if default_instance:
+            declarations.append({
+                "source": record["source"],
+                "versions": record["versions"] or ["1"],
+            })
+    return declarations
+
+
 def validate_host(profile, facts):
     props = facts["properties"]
     if (
@@ -262,13 +284,15 @@ def run_audit(args):
     if kernel:
         command += ["--kernel", kernel]
     vintf = subprocess.run(command, capture_output=True, text=True)
+    hal_declarations = hal_inventory(guest | host)
     report = {
         "image": geometry,
         "guest_identity": identity,
         "profile": profile["id"] if profile else None,
         "host_facts_validated": bool(args.host_facts),
         "host_kernel_input": kernel,
-        "hal_declarations": hal_inventory(guest | host),
+        "hal_declarations": hal_declarations,
+        "host_composer3_default_declarations": composer3_declarations(hal_declarations),
         "capacity": budget,
         "vintf": {"exit_code": vintf.returncode, "stdout": vintf.stdout, "stderr": vintf.stderr},
         "elf": records,

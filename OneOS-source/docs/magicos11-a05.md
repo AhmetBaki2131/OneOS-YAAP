@@ -354,3 +354,21 @@ görünüyor. GitHub Actions koşusu 47782835485 Full/Probe APK derlemesi ve
 imza doğrulamasını tamamladı. İmaj APK içine gömülmedi. Mevcut
 başlatıcının Enforcing ön koşulu hâlâ oturumu durdurur. İmaj cihazda
 başlatılmadı.
+
+### Composer3 V3 ve V5
+
+Android 17 AIDL tanımlarında `IComposer` servis arayüzü aynı. V3–V5
+arasında `IComposerClient` için `getMaxLayerPictureProfiles`,
+`startHdcpNegotiation`, `getLuts` ve `getDisplayKnownVsyncSample`
+eklenmiş. HDCP callback'i ile komut ve sonuç parcel alanları da değişiyor.
+AOSP, modeset komutunu V5 ve ilgili capability ile sınırlar ve V5 altı
+bilinen vsync örneğini UNSUPPORTED döndürür. Bu kaynak davranışının
+kapalı HONOR ikilisinde bire bir bulunduğu doğrulanmadı.
+[AOSP Android 17 HAL](https://android.googlesource.com/platform/hardware/interfaces/+/refs/heads/android17-release/graphics/composer/aidl/)
+[AOSP Android 17 SurfaceFlinger](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/android17-release/services/surfaceflinger/DisplayHardware/AidlComposerHal.cpp)
+
+Çevrimdışı denetim raporu artık vendor/ODM içindeki standart
+`IComposer/default` bildirimlerini ayrı kaydediyor. Çalışma zamanı
+Binder arayüz sürümü, capability yanıtları ve SELinux erişimi A05'te
+doğrulanmalı. Mevcut Qualcomm uzantısı fallback'i dışında ikiliye yeni
+Composer3 değişikliği uygulanmadı.
