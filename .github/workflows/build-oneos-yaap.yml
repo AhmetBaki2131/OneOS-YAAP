@@ -50,7 +50,6 @@ jobs:
           python3 - <<'PY'
           import os, re
           from pathlib import Path
-          from zipfile import ZipFile
 
           run_num = int(os.environ["RUN_NUMBER"])
           # Monotonic versionCode (> 175 installed, > 176 v0.5.33) and clean AppUpdate-valid versionName
@@ -239,6 +238,7 @@ jobs:
           python3 - <<'PY'
           import glob, hashlib, json, os, re, shutil, subprocess, sys
           from pathlib import Path
+          from zipfile import ZipFile
 
           want_cert = "adbb4b392666b3e5b8452d74289427f19d4de042aa45c01aaa4f7a6052bba8c0"
           sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
