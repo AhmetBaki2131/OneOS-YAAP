@@ -112,7 +112,8 @@ internal object ArtworkTransitions {
     fun start(activity: Activity, intent: Intent, artwork: OsArtworkView?, finishSource: Boolean = false) {
         if (activity.isFinishing || activity.isDestroyed) return
         if (HostGraphicsCompat.safeEffects || artwork == null || !artwork.isAttachedToWindow || !artwork.isLaidOut || !artwork.isShown) {
-            activity.startActivity(intent.removeExtra(EXTRA))
+            intent.removeExtra(EXTRA)
+            activity.startActivity(intent)
             if (finishSource) activity.finish()
             return
         }
