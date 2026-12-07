@@ -29,6 +29,13 @@
   "combined_system": {
     "format": "erofs",
     "bytes": 2756206592,
+    "sha256": "3bd751b920fb49b2c7be790c5ec25fef1a0d4d948c2177b73de46eb79aa19182",
+    "composer3_hal_version": 3,
+    "surfaceflinger_sha256": "cb00610262cace6a7c0ec95a899d08472b9562a79c224790f3e0497a021a266f"
+  },
+  "combined_system_base": {
+    "format": "erofs",
+    "bytes": 2756206592,
     "sha256": "829516647698a2f1fd5ce1e80950278f3c0fb1f694a22e23e0400faf9c6becd8"
   }
 }

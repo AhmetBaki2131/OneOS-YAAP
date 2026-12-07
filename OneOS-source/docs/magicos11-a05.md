@@ -372,3 +372,25 @@ kapalı HONOR ikilisinde bire bir bulunduğu doğrulanmadı.
 Binder arayüz sürümü, capability yanıtları ve SELinux erişimi A05'te
 doğrulanmalı. Mevcut Qualcomm uzantısı fallback'i dışında ikiliye yeni
 Composer3 değişikliği uygulanmadı.
+
+### Composer3 V3 imajı ve uygulama doğrulaması
+
+`scripts/patch-honor-beta3-composer-v3.py`, yukarıda doğrulanan birleşik
+imajı girdi olarak kullanır. Girdi EROFS ve SurfaceFlinger özetleri eşleşirse
+yalnızca iki LZ4 kümesini yeniden oluşturur. V3'te yer almayan dört yöntemin
+girişinde HAL çağrısı yapmadan `EX_UNSUPPORTED` döndürür. Temel Composer3
+işlevleri, Qualcomm uzantısı fallback'i, EROFS metadata'sı ve SELinux
+etiketleri korunur. Bu sabit V3 hedefi için donör V5 ikilisinin uyarlamasıdır.
+Fiziksel cihaz üzerinde Binder çağrıları ve Mali-G52 çizimi doğrulanmadı.
+
+Çıktı 2.756.206.592 bayt ve SHA-256 özeti
+`3bd751b920fb49b2c7be790c5ec25fef1a0d4d948c2177b73de46eb79aa19182`.
+`fsck.erofs --extract` tüm dosyaları doğruladı. EROFS içinden yeniden
+okunan SurfaceFlinger özeti
+`cb00610262cace6a7c0ec95a899d08472b9562a79c224790f3e0497a021a266f`.
+
+Full APK, aynı profil JSON'unu içerir. Android 17 Galaxy A05'te deneysel
+HONOR satırı, yerel bir EROFS'u dosya seçiciyle açıp boyut ve SHA-256 kontrolü
+yapar. Bu işlem imajı kopyalamaz veya bağlamaz. Enforcing başlatma ve geri
+dönüş için cihaz üzerinde politika ve servis doğrulaması gerektiğinden
+başlatma kapalıdır.
