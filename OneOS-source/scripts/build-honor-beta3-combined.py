@@ -54,14 +54,15 @@ def merge_metadata(work, suffix):
     return destination
 
 
-def build(inputs, surfaceflinger, output, tools):
+def build(inputs, surfaceflinger, output, tools, work_dir):
     if output.exists():
         raise FileExistsError(output)
     for filename, expected in SOURCES.values():
         check(inputs / filename, expected)
     check(surfaceflinger, PATCH)
     extract = tools / "extract.erofs"
-    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+    with (tempfile.TemporaryDirectory(dir=work_dir) as directory,
+          tempfile.TemporaryDirectory(dir=output.parent) as output_temp):
         work = Path(directory)
         for filename, _ in SOURCES.values():
             subprocess.run([extract, "-s", "-x", "-i", inputs / filename, "-o", work],
@@ -82,7 +83,7 @@ def build(inputs, surfaceflinger, output, tools):
         shutil.copyfile(surfaceflinger, target)
         users = merge_metadata(work, "fs_config")
         contexts = merge_metadata(work, "file_contexts")
-        image = work / "candidate.erofs"
+        image = Path(output_temp) / "candidate.erofs"
         subprocess.run([tools / "mkfs.erofs", "--quiet", "-b4096", "-zlz4hc", "-T0",
                         f"--fs-config-file={users}", f"--file-contexts={contexts}", image, tree],
                        stdout=subprocess.DEVNULL, check=True)
@@ -107,10 +108,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("inputs", "surfaceflinger", "output", "tools"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--work-dir", type=Path, help="separate volume for the extracted tree")
     args = parser.parse_args()
     try:
         build(args.inputs.resolve(), args.surfaceflinger.resolve(),
-              args.output.resolve(), args.tools.resolve())
+              args.output.resolve(), args.tools.resolve(), args.work_dir)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Combined build failed: {exc}\n")
 

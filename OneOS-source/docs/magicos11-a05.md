@@ -342,3 +342,15 @@ Başarı halinde tekrar çıkarılan SurfaceFlinger'ın özetini, üç bölümü
 yollarını ve hariç tutulan dosyaları kontrol eder. Çıktı dizini çalışma
 ağacını ve imajı aynı anda barındıracak boş alana sahip olmalıdır.
 Bu ortamda akışlı EROFS derlemesi 4,9 GiB geçici alanı doldurdu.
+
+Birleşik EROFS derlemesi, çalışma ağacı ile çıktı dizini ayrı hacimlere
+alınınca tamamlandı. `system`, `system_ext` ve `product` yolları ve
+yeniden çıkarılan yamalı SurfaceFlinger doğrulandı. Boyut 2.756.206.592
+bayt. SHA-256:
+`829516647698a2f1fd5ce1e80950278f3c0fb1f694a22e23e0400faf9c6becd8`.
+
+A05 Android 17'de Ayarlar > Experimental altında HONOR profil durumu
+görünüyor. GitHub Actions koşusu 47782835485 Full/Probe APK derlemesi ve
+imza doğrulamasını tamamladı. İmaj APK içine gömülmedi. Mevcut
+başlatıcının Enforcing ön koşulu hâlâ oturumu durdurur. İmaj cihazda
+başlatılmadı.

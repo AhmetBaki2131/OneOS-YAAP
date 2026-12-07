@@ -223,10 +223,11 @@ def run_audit(args):
     profile = None
     if args.profile:
         profile = json.loads(args.profile.read_text(encoding="utf-8"))
-        pin = profile["system"]
-        if (geometry["format"], geometry["image_bytes"], geometry["sha256"]) != (
-            pin["format"], pin["bytes"], pin["sha256"]
-        ):
+        pins = [profile["system"]]
+        if "combined_system" in profile:
+            pins.append(profile["combined_system"])
+        identity_pin = geometry["format"], geometry["image_bytes"], geometry["sha256"]
+        if not any(identity_pin == (pin["format"], pin["bytes"], pin["sha256"]) for pin in pins):
             raise ValueError("image does not match the experimental donor profile")
         if args.build_overlays and not profile["launch_enabled"]:
             raise ValueError("experimental donor profile is restricted to offline analysis")

@@ -25,5 +25,10 @@
     "bytes": 69595136,
     "sha256": "15a0fc7688852a94bf8dda7124ec54e8c4ef4dc5bc6167e85d8678cce7346be0",
     "source_sha256": "beb491eac13d74c3056b1570369c75d571379dbe387f361d46e7cfe61ea2041c"
+  },
+  "combined_system": {
+    "format": "erofs",
+    "bytes": 2756206592,
+    "sha256": "829516647698a2f1fd5ce1e80950278f3c0fb1f694a22e23e0400faf9c6becd8"
   }
 }
