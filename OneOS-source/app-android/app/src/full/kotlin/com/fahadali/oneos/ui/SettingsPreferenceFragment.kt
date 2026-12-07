@@ -2,6 +2,9 @@ package com.fahadali.oneos.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
@@ -11,10 +14,62 @@ import com.fahadali.oneos.session.RemoveJob
 import com.fahadali.oneos.R
 import com.fahadali.oneos.session.LogJob
 import com.fahadali.oneos.session.SessionPrefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.IOException
+import java.security.MessageDigest
 import dev.oneuiproject.oneui.R as OuiIcons
 
 /** SESL9 preference rows, the same settings component used by Twidget. */
 class SettingsPreferenceFragment : InsetPreferenceFragment() {
+    private var honorVerifying = false
+    private var honorResult = R.string.honor_beta3_a05_summary
+    private val pickHonorImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) verifyHonorImage(uri)
+    }
+
+    private fun verifyHonorImage(uri: Uri) {
+        val context = requireContext().applicationContext
+        honorVerifying = true
+        onCreatePreferences(null, null)
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val verified = withContext(Dispatchers.IO) {
+                    val profile = context.assets.open("oneos/honor-android17-beta3-a05.json")
+                        .bufferedReader().use { JSONObject(it.readText()) }
+                    val image = profile.getJSONObject("combined_system")
+                    val expectedSize = image.getLong("bytes")
+                    val expectedDigest = image.getString("sha256")
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val buffer = ByteArray(256 * 1024)
+                    var size = 0L
+                    val input = context.contentResolver.openInputStream(uri) ?: throw IOException()
+                    input.use {
+                        while (size <= expectedSize) {
+                            ensureActive()
+                            val count = it.read(buffer)
+                            if (count < 0) break
+                            size += count
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    size == expectedSize && digest.digest().joinToString("") { "%02x".format(it) } == expectedDigest
+                }
+                honorResult = if (verified) R.string.honor_beta3_a05_verified else R.string.honor_beta3_a05_mismatch
+            } catch (_: IOException) {
+                honorResult = R.string.honor_beta3_a05_read_failed
+            } catch (_: SecurityException) {
+                honorResult = R.string.honor_beta3_a05_read_failed
+            } finally {
+                honorVerifying = false
+                if (view != null && isAdded) onCreatePreferences(null, null)
+            }
+        }
+    }
+
     override fun onResume() { super.onResume(); onCreatePreferences(null, null) }
 
     // Remove OneOS data says while it runs and how it ended (0.4.43, UX audit: no feedback at all before).
@@ -100,10 +155,14 @@ class SettingsPreferenceFragment : InsetPreferenceFragment() {
             experimental.addDescribedPreference(Preference(ctx).apply {
                 key = "honor_beta3_a05_status"
                 setTitle(R.string.honor_beta3_a05_title)
-                setSummary(R.string.honor_beta3_a05_summary)
+                setSummary(if (honorVerifying) R.string.honor_beta3_a05_checking else honorResult)
                 isIconSpaceReserved = false
-                isSelectable = false
+                isEnabled = !honorVerifying
                 isPersistent = false
+                setOnPreferenceClickListener {
+                    pickHonorImage.launch(arrayOf("application/octet-stream", "*/*"))
+                    true
+                }
             })
         }
         toggle(experimental, R.string.advanced_sec_ims_title, R.string.advanced_sec_ims_summary, SessionPrefs.secIms(ctx)) { SessionPrefs.setSecIms(ctx, it) }

@@ -318,6 +318,10 @@ abstract class OneOsFilesTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val packages: DirectoryProperty
 
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val honorProfile: RegularFileProperty
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -454,6 +458,7 @@ abstract class OneOsFilesTask : DefaultTask() {
             }
         }
         File(out, "oneos/patch-sources.json").writeBytes(registryFile.readBytes())
+        honorProfile.get().asFile.copyTo(File(out, "oneos/honor-android17-beta3-a05.json"), overwrite = true)
     }
 }
 
@@ -470,6 +475,7 @@ val oneosFiles = tasks.register<OneOsFilesTask>("oneosFiles") {
     packSets.set(packSetsInApk)
     remoteIds.set(setRemoteIds)
     packages.set(packagesDir)
+    honorProfile.set(File(repoRoot, "docs/images/honor-android17-beta3-a05.json"))
     outputDir.set(layout.buildDirectory.dir("generated/oneos/assets"))
 }
 

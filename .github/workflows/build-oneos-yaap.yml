@@ -50,6 +50,7 @@ jobs:
           python3 - <<'PY'
           import os, re
           from pathlib import Path
+          from zipfile import ZipFile
 
           run_num = int(os.environ["RUN_NUMBER"])
           # Monotonic versionCode (> 175 installed, > 176 v0.5.33) and clean AppUpdate-valid versionName
@@ -261,6 +262,17 @@ jobs:
           probe_dst = rel_out / f"OneOS-Probe-{vname}.apk"
           guest_dst = rel_out / f"OneOS-Guest-{vname}.apk"
 
+          profile_path = Path("OneOS/docs/images/honor-android17-beta3-a05.json")
+          with ZipFile(full_src) as apk:
+              profile_data = apk.read("assets/oneos/honor-android17-beta3-a05.json")
+          assert profile_data == profile_path.read_bytes(), "Packaged HONOR image profile differs from source"
+          profile = json.loads(profile_data)
+          assert profile["launch_enabled"] is False
+          image = profile["combined_system"]
+          assert image["format"] == "erofs" and image["bytes"] > 0
+          assert re.fullmatch(r"[0-9a-f]{64}", image["sha256"])
+
+          hashes = []
           for src, dst in ((full_src, full_dst), (probe_src, probe_dst), (guest_src, guest_dst)):
               assert src.is_file(), f"Missing APK: {src}"
               shutil.copyfile(src, dst)
@@ -270,6 +282,11 @@ jobs:
               certs = re.findall(r"certificate SHA-256 digest:\s*([0-9a-f]{64})", res.stdout)
               assert certs and all(c == want_cert for c in certs), f"Cert mismatch on {dst.name}: {certs} != {want_cert}"
               print(f"Signature OK ({dst.name}): {dst.stat().st_size} B, cert={certs[0]}")
+              with dst.open("rb") as stream:
+                  hashes.append(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {dst.name}")
+          sums = "\n".join(hashes) + "\n"
+          (rel_out / "SHA256SUMS").write_text(sums, encoding="ascii")
+          print(sums)
 
           full_size = full_dst.stat().st_size
           assert 1 <= full_size <= 256 * 1024 * 1024, f"APK size out of AppUpdate bounds: {full_size}"
@@ -329,6 +346,7 @@ jobs:
             ${{ runner.temp }}/release/OneOS-Probe-${{ env.ONEOS_VERSION_NAME }}.apk
             ${{ runner.temp }}/release/OneOS-Guest-${{ env.ONEOS_VERSION_NAME }}.apk
             ${{ runner.temp }}/release/update.json
+            ${{ runner.temp }}/release/SHA256SUMS
           if-no-files-found: error
 
       - name: Upload OneOS Probe Device Report APK

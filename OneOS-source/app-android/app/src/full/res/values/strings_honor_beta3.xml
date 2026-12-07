@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="honor_beta3_a05_title">HONOR Android 17 Beta 3</string>
-    <string name="honor_beta3_a05_summary">Experimental Galaxy A05 profile. Launch requires verified Enforcing support.</string>
+    <string name="honor_beta3_a05_summary">Select the experimental Galaxy A05 EROFS image to verify it. Launch is disabled.</string>
+    <string name="honor_beta3_a05_checking">Checking image size and SHA-256…</string>
+    <string name="honor_beta3_a05_verified">Image matches this experimental profile. Launch is disabled.</string>
+    <string name="honor_beta3_a05_mismatch">Image size or SHA-256 does not match this profile.</string>
+    <string name="honor_beta3_a05_read_failed">Could not read the selected image.</string>
 </resources>
