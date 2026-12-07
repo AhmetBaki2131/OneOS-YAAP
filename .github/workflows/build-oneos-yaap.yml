@@ -150,9 +150,10 @@ jobs:
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Audit A05 IInstalld ABI offline
+      - name: Audit A05 IInstalld ABI and OriginOS connectivity offline
         run: |
           python3 -m unittest discover -s yaap/scripts -p 'test_audit_installd_abi.py' -v
+          python3 -m unittest discover -s yaap/scripts -p 'test_originos_connectivity.py' -v
           python3 yaap/scripts/audit_installd_abi.py \
             --reference OneOS/switcher/patches/host_installd.txt \
             --host yaap/probe_results/host_installd_yaap.txt \
