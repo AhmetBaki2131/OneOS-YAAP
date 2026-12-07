@@ -1,0 +1,14 @@
+Landroid/net/INetworkPolicyListener$Default;
+Landroid/net/INetworkPolicyListener$Stub$Proxy;
+Landroid/net/INetworkPolicyListener$Stub;
+Landroid/net/INetworkPolicyListener;
+Landroid/net/INetworkPolicyManager$Default;
+Landroid/net/INetworkPolicyManager$Stub$Proxy;
+Landroid/net/INetworkPolicyManager$Stub;
+Landroid/net/INetworkPolicyManager;
+Landroid/net/NetworkPolicyManager$$ExternalSyntheticLambda0;
+Landroid/net/NetworkPolicyManager$$ExternalSyntheticLambda1;
+Landroid/net/NetworkPolicyManager$AllowedTransportsCallback;
+Landroid/net/NetworkPolicyManager$AllowedTransportsCallbackProxy;
+Landroid/net/NetworkPolicyManager$Listener;
+Landroid/net/NetworkPolicyManager;

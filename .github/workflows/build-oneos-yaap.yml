@@ -175,6 +175,19 @@ jobs:
           bash -n OneOS/switcher/assets/oneos_switch.sh
           bash -n OneOS/switcher/assets/guest_prepare.sh
 
+      - name: Build and audit A05 runtime stock network-policy replay
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s yaap/scripts -p test_a05_runtime_policy.py -v
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH" \
+            bash yaap/scripts/build_a05_runtime_policy.sh "$PWD/OneOS/switcher/assets/OneOSA05PolicyReplay.jar" "$SDK_ROOT"
+          python3 yaap/oneos_repo_patches/apply_a05_runtime_policy.py --root "$PWD/OneOS" --check
+          python3 yaap/oneos_repo_patches/apply_a05_runtime_policy.py --root "$PWD/OneOS"
+          bash -n OneOS/switcher/assets/oneos_switch.sh
+          bash -n OneOS/switcher/assets/guest_prepare.sh
+          bash -n OneOS/app-android/app/src/full/assets/root/oneos_root.sh
+
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
@@ -345,6 +358,7 @@ jobs:
           Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
           HyperOS 4 Global (hyper-hk): fixes the captured ConnectivityService missing AllowedTransportsCallback and notifyDenylistChanged ABI using a separate exact class-level bridge. A05F/M only when all host ABI hashes match; no graphics changes and no host APEX replacement. Original Xiaomi and OneOS guards audited; real boots not verified.
           HyperOS China (hyper-f8u): separately pinned framework and service replay, with all original unrelated Xiaomi guards unchanged and the same three host ABI checks. No live boot verification.
+          ColorOS, Nothing OS and PixelOS: experimental exact-preimage replay from each selected guest's stock framework on the reviewed A05 AOSP host ABI. The signed helper runs before host shutdown, preserves camera classes, verifies the guarded service and output JAR alignment, and refuses on any mismatch. Offline fixture audits only; real ART/phone boots remain unverified.
           Only for the exact audited host/guest hashes. OriginOS is still A05F-only. Not a stable update."
           gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \

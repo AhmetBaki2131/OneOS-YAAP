@@ -19,9 +19,9 @@ directory per guest containing the pinned framework.jar and services.jar.
 | hyper-hk | 3 | exact candidate, 0 after patch; #87 |
 | hyper-f8u | 3 | independent exact candidate, 0 after patch |
 | originos | 3 (stock guest) | already has exact A05F replay; not general M support |
-| x9u-in-1105-sultra | 3 | independent class candidate: 0 missing references; stock framework and camera ABI still required |
-| nothing-a | 3 | independent class candidate: 0 missing references; stock framework and camera/vold ABI still required |
-| pixelos | 3 | independent class candidate: 0 missing references; reviewed v0 init receiver; stock framework and camera parcel ABI still required |
+| x9u-in-1105-sultra | 3 | independent class candidate: 0 missing references; exact stock preimage replay; device untested |
+| nothing-a | 3 | independent class candidate: 0 missing references; exact stock preimage replay; device untested |
+| pixelos | 3 | independent class candidate: 0 missing references; reviewed v0 init receiver; exact stock preimage replay; device untested |
 | oneui95 | 3 | transaction 29 is Samsung setFirewallRuleWifi; must not reuse the common bridge |
 | infinityx | 0 | no network-policy patch necessary based on these inputs |
 | lineage | 0 | no network-policy patch necessary based on these inputs |
@@ -59,8 +59,22 @@ canonical preimage on the ROM's own stock framework, replaces only the
 network-policy classes, and verifies that all other classes/resources
 remain identical. `collect_guest_stock_abi.sh` extracts the two stock
 JARs from the selected staged ROM image without booting it or reading
-userdata. The new ColorOS/NothingOS/PixelOS candidates are **offline
-only** until their stock inputs are independently reviewed. Never mount
+userdata. The ColorOS/NothingOS/PixelOS candidates now have a bounded, experimental
+stock replay in the signed common stage: `OneOSA05PolicyReplay.java`.
+The build reconstructs the six dex pairs from SHA-256-pinned class deltas,
+compiles the Android executable, and replays each set's published guarded
+fixtures in a 512 MiB JVM. An independent audit compares every unrelated
+class's canonical contents and every non-DEX ZIP member, and checks actual
+DEX data offsets. The helper refuses an altered preimage or guarded-service
+hash. During launch, only the three reviewed host ABI hashes and selected
+A05F/M profile allow the helper to run. It reads the original guest image
+in a private read-only mount with no journal replay, before stopping any host
+service. Both candidate files and the stock input digest are verified again
+before binding. Camera classes are not copied from the published guarded
+framework. A mismatch, timeout or incomplete replay refuses the switch
+while the host is still running. The actual stock ROMs and device-side
+ART runner have not yet been tested; a matching preimage is not a guarantee
+of successful boot. Never mount
 an unguarded services.jar; the services candidate retains the published
 OneOS data isolation/installd guards. One UI 9.5's existing Samsung
 policy transactions and service design still need its own bridge;
