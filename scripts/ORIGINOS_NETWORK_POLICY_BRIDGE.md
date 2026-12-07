@@ -23,3 +23,22 @@ Results on the original ROM inputs: all 62,055 original class definitions and me
 **Stock services.jar output is diagnostic only. It lacks OneOS's mandatory data isolation and device guards. Never mount it in an actual session.** For a future guarded candidate, pass the exact already-guarded OneOS `services_patched.jar` as a fourth argument; the builder refuses it if the target service class has a different canonical DEX fingerprint. This preserves other guarded classes. Verify all package guards, signatures, SHA-256 manifests, guest data isolation, and ART boot/runtime policy behavior before integrating a new signed package. Do not update the host ROM or disable network security to make this test pass.
 
 No APK, release, package manifest, or production branch was changed by this experiment.
+
+
+## Exact guarded input verified
+
+The supplied services_patched.jar SHA-256 matches the pinned OriginOS r26 manifest:
+`f1f8eaf66dbfe6702b320612c7157fec6b5da3d5e74d1b5df05b95270827a6ea`.
+The canonical NetworkPolicyManagerService class fingerprint matches the stock guest, permitting a targeted merge without discarding other guards.
+
+Guarded candidate hashes:
+- framework.jar: `87f94e1a2dd13ec9a7989d13fcc21eb2492d610096e45f5457eef23180436df1`
+- services.jar: `35803e21abc23570ed60126e4ae62f2e34517abb4905048454c4372db15a7bbc`
+
+The guarded run preserves 62,061 unique original class definitions and their member signatures, passes the 12 DEX checksum checks, and has no newly unresolved internal policy references or direct missing host framework method references. `OriginOsGuardAudit.java` additionally compares canonical encodings of all unrelated classes (39,233 framework + 22,889 guarded services, counted per JAR), plus 156 non-DEX ZIP entries. All match. This does not verify ART execution, actual network policy behavior, or a successful boot.
+
+## Private build preparation (not a production release)
+
+The maintainer may run `scripts/prepare_originos_a05_experiment.py --root <isolated OneOS build copy> --candidate-dir <guarded candidate directory> --check` **after** the usual custom-ROM patches have been applied to that isolated copy. Omit --check to prepare the copy. The helper pins the candidate files, preserves all other guard entries, and packs only the three private OriginOS files into the existing signed manifest/index mechanism. It does not modify the checked-in production package set or publish a release. The generated guest startup gate requires A05-F, SDK 37, the matching host framework/services/connectivity and exact stock guest inputs. The bridge framework mounts inside the guest without changing the host camera or Tethering module. Other OriginOS profiles are rejected in this private build. Build with the original project's release key and run the full APK staging integrity checks; do not install raw JARs, bypass verification, or publish this test as an update.
+
+The input checks and source anchors passed against the supplied files and repository snapshot; the generated shell passes bash -n. A fully signed APK has **not** been built, and device testing is still required. The private candidate binary pair is not checked into GitHub.

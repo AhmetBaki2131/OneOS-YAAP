@@ -240,11 +240,13 @@ public class OriginOsNetworkPolicyBridge {
   var gf=in.resolve("guest/framework/framework.jar").toFile();var gs=in.resolve("guest/framework/services.jar").toFile();var hf=in.resolve("host/framework/framework.jar").toFile();var hs=in.resolve("host/framework/services.jar").toFile();
   checked(gf,"ed41413d7ec4b8e43bfc9424a451dfc6d8922e4b5a4e35745129224ae600c29a");checked(gs,"92b124462bc0a177dda7e87ebcb400d2d87f64688b4a0efeb1ca1f48f05cf57a");
   checked(hf,"01309279063858e060192b0fa1a5441a8a0bb0b6b7f5aca19e96ad7c0d367304");checked(hs,"7b7ce38bb402238953ee12f9315092db9e9b966d2145cac8543a4486d2fa112e");
+  checked(in.resolve("host/javalib/service-connectivity.jar").toFile(),"69507b486a1e6db77b1a3b4810db5c43753f3a9fe6219638a0d58c3067ce8c70");
   var stock=classes(gs);
   var f=framework(classes(gf),classes(hf));var s=services(stock,classes(hs));Files.createDirectories(out);
   File serviceBase=gs;
   if(args.length==4){
     serviceBase=new File(args[3]);
+    checked(serviceBase,"f1f8eaf66dbfe6702b320612c7157fec6b5da3d5e74d1b5df05b95270827a6ea");
     // OneOS guards are mandatory. Never replace the complete guarded services
     // with a stock image. If the target class was independently patched, stop.
     need(classHash(require(stock,S)).equals(classHash(require(classes(serviceBase),S))),
@@ -263,3 +265,4 @@ public class OriginOsNetworkPolicyBridge {
   System.out.println("Offline candidate only. Do NOT install or publish without ART/device testing and signed OneOS package integration.");
  }
 }
+
