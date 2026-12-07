@@ -34,7 +34,7 @@ dep a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab com/google/
 dep a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26 com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar "$MAVEN"
 dep 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7 com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar "$MAVEN"
 CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
-javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java"
+javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java" "$HERE/OriginOsSensorTransitionGuard.java"
 java_replay() { java -Duser.timezone=UTC -Xmx3g -cp "$CP" ReplayOriginOsBridge "$@"; }
 FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
 if [ -n "$BASES" ]; then
@@ -56,4 +56,8 @@ rebuild() {
 }
 rebuild framework 9402010086e4be1d71467649816543bd30952872f5cfa985d18915b1bf21f444 9d34be78e14d4d0242c1f430e27af7b05038f5878879a0cfba55e368da62671b f110fd285631e7db0cb73de92dcf58dd5ce67eac345d3dec4a0173434437e9be
 rebuild services 67409615776f1000d83387d6197d1989c5fb49130ca66fa5e03fbeee14d096b1 4f8b7b803f33b36baee4f419e123d64ab9ced8cf16e865a08ab15af382c1bf09 33b5b3883c9987fd852d5284103b2d7741afdf0e1b04f5b7d8b7d4978de2058e
-echo "Verified deterministic framework and guarded services replay."
+# The exact replay above is pinned before the narrow sensor null guard.
+mv "$OUT/services.jar" "$WORK/services-replayed.jar"
+java -Duser.timezone=UTC -Xmx3g -cp "$CP" OriginOsSensorTransitionGuard "$WORK/services-replayed.jar" "$OUT/services.jar" "$SDK/build-tools/36.0.0/zipalign"
+echo "d5ab66ebf11d79721ae27bba43d078f7177280ade7ece808f18940aa403234a1  $OUT/services.jar" | sha256sum -c -
+echo "Verified deterministic framework and guarded services replay with Vivo sensor transition null guard."

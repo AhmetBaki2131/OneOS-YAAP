@@ -29,7 +29,7 @@ CANDIDATE = {
 
 REPLAY_CANDIDATE = {
     "framework_patched.jar": ("framework.jar", "f110fd285631e7db0cb73de92dcf58dd5ce67eac345d3dec4a0173434437e9be"),
-    "services_patched.jar": ("services.jar", "33b5b3883c9987fd852d5284103b2d7741afdf0e1b04f5b7d8b7d4978de2058e"),
+    "services_patched.jar": ("services.jar", "d5ab66ebf11d79721ae27bba43d078f7177280ade7ece808f18940aa403234a1"),
 }
 
 def digest(data: bytes) -> str:
