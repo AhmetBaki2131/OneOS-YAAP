@@ -27,6 +27,11 @@ CANDIDATE = {
     "services_patched.jar": ("services.jar", "35803e21abc23570ed60126e4ae62f2e34517abb4905048454c4372db15a7bbc"),
 }
 
+REPLAY_CANDIDATE = {
+    "framework_patched.jar": ("framework.jar", "7b83f8338e1ea62ae9e6c20ec37705ea092b1492711feb88e030c2b4bce008da"),
+    "services_patched.jar": ("services.jar", "33b5b3883c9987fd852d5284103b2d7741afdf0e1b04f5b7d8b7d4978de2058e"),
+}
+
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -67,7 +72,7 @@ if grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneo
        ! oneos_policy_hash "$ROOTFS/system/framework/services.jar" @STOCK_S@ ||
        ! oneos_policy_hash "$STAGE/framework_patched.jar" @CANDIDATE_F@ ||
        ! oneos_policy_hash "$STAGE/services_patched.jar" @CANDIDATE_S@; then
-        echo "ERROR: private OriginOS A05 policy experiment input mismatch; refusing guest startup"
+        echo "ERROR: experimental OriginOS A05 policy bridge input mismatch; refusing guest startup"
         exit 3
     fi
     ORIGINOS_A05_POLICY=1
@@ -109,8 +114,8 @@ def patched_gradle(s: str) -> str:
 def patched_app(s: str) -> str:
     old = '        val files = channel?.files?.associate { it.name to it.sha256 } ?: base\n'
     new = old + '''        if (set.id == "originos") {
-            if (profile != "a05-f") throw Broken("Private OriginOS network-policy test is for A05-F / Infinity-X only")
-            if (files != base) throw Broken("Private OriginOS test does not accept channel changes")
+            if (profile != "a05-f") throw Broken("Experimental OriginOS network-policy test is for A05-F / Infinity-X only")
+            if (files != base) throw Broken("Experimental OriginOS test does not accept channel changes")
         }
 '''
     return replace_once(s, old, new, "app profile restriction")
@@ -168,5 +173,8 @@ if __name__ == "__main__":
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--candidate-dir", type=Path, required=True)
     p.add_argument("--check", action="store_true")
+    p.add_argument("--public-replay", action="store_true", help="Use audited deterministic replay outputs")
     args = p.parse_args()
+    if args.public_replay:
+        CANDIDATE = REPLAY_CANDIDATE
     prepare(args.root, args.candidate_dir, args.check)

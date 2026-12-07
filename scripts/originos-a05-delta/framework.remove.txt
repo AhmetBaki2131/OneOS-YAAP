@@ -1,0 +1,2 @@
+Loneos/vivo/OneOSVivoConfigStore;
+Loneos/vivo/OneOSVivoFeatures;

@@ -1,8 +1,8 @@
-name: Build & Release OneOS Custom ROM APKs (SM-A055F)
+name: Build & Publish OriginOS A05 Infinity-X Beta
 
 on:
   push:
-    branches: [ main ]
+    branches: [ experimental/originos-a05-connectivity ]
   workflow_dispatch:
     inputs:
       release_notes:
@@ -10,7 +10,7 @@ on:
         required: false
         default: ''
       publish_release:
-        description: 'Publish GitHub Release (latest) with update.json for OneOS auto-updater'
+        description: 'Publish experimental prerelease (never latest)'
         type: boolean
         default: true
 
@@ -20,7 +20,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout OneOS-YAAP
         uses: actions/checkout@v4
@@ -137,6 +137,16 @@ jobs:
           "$SDKMGR" --sdk_root="$SDK_ROOT" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" < /tmp/sdk_yes.txt
           echo "sdk.dir=$SDK_ROOT" > OneOS/app-android/local.properties
 
+      - name: Reconstruct and verify exact OriginOS A05 candidate
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH" \
+            bash yaap/scripts/replay_originos_a05_bridge.sh "$RUNNER_TEMP/originos-candidate" "$SDK_ROOT"
+          python3 yaap/scripts/prepare_originos_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/originos-candidate" --public-replay --check
+          python3 yaap/scripts/prepare_originos_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/originos-candidate" --public-replay
+          bash -n OneOS/switcher/assets/guest_prepare.sh
+
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
@@ -220,171 +230,44 @@ jobs:
           ./gradlew :app:assembleFullRelease --console=plain
           ls -lh app/build/outputs/apk/full/release/
 
-      - name: Build signed root-required English OneOS ProbeRelease APK (includes checkProbeReleaseApk)
-        working-directory: OneOS/app-android
-        env:
-          GH_PACKAGES_USER: ${{ github.repository_owner }}
-          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+      - name: Verify signed APK and stage experimental release
         run: |
-          ./gradlew :app:assembleProbeRelease --console=plain
-          ls -lh app/build/outputs/apk/probe/release/
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APK="OneOS/app-android/app/build/outputs/apk/full/release/app-full-release.apk"
+          REL="$RUNNER_TEMP/originos-release"
+          mkdir -p "$REL"
+          DEST="$REL/OneOS-${ONEOS_VERSION_NAME}-OriginOS-A05-Beta.apk"
+          cp "$APK" "$DEST"
+          "$SDK_ROOT/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$DEST" > "$REL/certificate.txt"
+          cat "$REL/certificate.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: adbb4b392666b3e5b8452d74289427f19d4de042aa45c01aaa4f7a6052bba8c0' "$REL/certificate.txt"
+          python3 OneOS/scripts/check-staging-apk.py "$DEST"
+          (cd "$REL" && sha256sum *.apk > SHA256SUMS.txt)
+          cat "$REL/SHA256SUMS.txt"
 
-      - name: Verify APK signatures and build validated update.json
-        env:
-          REPO_FULL: ${{ github.repository }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-          INPUT_NOTES: ${{ github.event.inputs.release_notes }}
-        run: |
-          python3 - <<'PY'
-          import glob, hashlib, json, os, re, shutil, subprocess, sys
-          from pathlib import Path
-
-          want_cert = "adbb4b392666b3e5b8452d74289427f19d4de042aa45c01aaa4f7a6052bba8c0"
-          sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-          signers = sorted(glob.glob(os.path.join(sdk, "build-tools", "*", "apksigner")))
-          assert signers, f"apksigner not found under {sdk}"
-          apksigner = signers[-1]
-
-          vcode = int(os.environ["ONEOS_VERSION_CODE"])
-          vname = os.environ["ONEOS_VERSION_NAME"]
-          tag = os.environ["ONEOS_RELEASE_TAG"]
-          repo = os.environ["REPO_FULL"]
-
-          rel_out = Path(os.environ["RUNNER_TEMP"]) / "release"
-          rel_out.mkdir(parents=True, exist_ok=True)
-
-          full_src = Path("OneOS/app-android/app/build/outputs/apk/full/release/app-full-release.apk")
-          probe_src = Path("OneOS/app-android/app/build/outputs/apk/probe/release/app-probe-release.apk")
-          guest_src = Path("OneOS/app-android/guest/build/outputs/apk/release/guest-release.apk")
-
-          full_dst = rel_out / f"OneOS-{vname}.apk"
-          probe_dst = rel_out / f"OneOS-Probe-{vname}.apk"
-          guest_dst = rel_out / f"OneOS-Guest-{vname}.apk"
-
-          for src, dst in ((full_src, full_dst), (probe_src, probe_dst), (guest_src, guest_dst)):
-              assert src.is_file(), f"Missing APK: {src}"
-              shutil.copyfile(src, dst)
-              res = subprocess.run([apksigner, "verify", "--verbose", "--print-certs", str(dst)], capture_output=True, text=True)
-              if res.returncode != 0:
-                  sys.exit(f"apksigner verify FAILED for {dst.name}:\n{res.stdout}\n{res.stderr}")
-              certs = re.findall(r"certificate SHA-256 digest:\s*([0-9a-f]{64})", res.stdout)
-              assert certs and all(c == want_cert for c in certs), f"Cert mismatch on {dst.name}: {certs} != {want_cert}"
-              print(f"Signature OK ({dst.name}): {dst.stat().st_size} B, cert={certs[0]}")
-
-          full_size = full_dst.stat().st_size
-          assert 1 <= full_size <= 256 * 1024 * 1024, f"APK size out of AppUpdate bounds: {full_size}"
-
-          h = hashlib.sha256()
-          with full_dst.open("rb") as f:
-              for chunk in iter(lambda: f.read(1 << 20), b""):
-                  h.update(chunk)
-          full_sha = h.hexdigest()
-
-          raw_note = (os.environ.get("INPUT_NOTES") or "").strip()
-          if not raw_note:
-              raw_note = (os.environ.get("COMMIT_MSG") or "").splitlines()[0].strip() if os.environ.get("COMMIT_MSG") else ""
-          # Ensure English ASCII release notes for in-app update.json banner
-          if not raw_note or not raw_note.isascii():
-              raw_note = f"OneOS {vname} signed release with Galaxy A05 custom ROM and auto-update support"
-          # AppUpdate.kt rejects quotes, backslashes, and notes > 140 chars
-          clean_note = re.sub(r'["\\\r\n\t]+', " ", raw_note).strip()
-          clean_note = re.sub(r"\s{2,}", " ", clean_note)[:140].strip()
-
-          apk_url = f"https://github.com/{repo}/releases/download/{tag}/OneOS-{vname}.apk"
-          update = {
-              "versionCode": vcode,
-              "versionName": vname,
-              "apk": apk_url,
-              "bytes": full_size,
-              "sha256": full_sha,
-              "notes": clean_note,
-              "systems": "*",
-          }
-          body = json.dumps(update, indent=2, ensure_ascii=False) + "\n"
-
-          # Validate against the exact AppUpdate.kt parser rules!
-          assert len(body) <= 4096, "update.json exceeds 4096 chars"
-          prefix = f"https://github.com/{repo}/releases/download/"
-          assert apk_url.startswith(prefix)
-          rel_path = apk_url[len(prefix):]
-          assert re.fullmatch(r"v[0-9.]{3,15}/OneOS-[0-9.]{3,15}\.apk", rel_path), f"Bad apk path: {rel_path}"
-          assert re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){1,3}", vname), f"Bad versionName: {vname}"
-          assert re.fullmatch(r"[0-9a-f]{64}", full_sha), f"Bad sha256: {full_sha}"
-          for key in ("versionCode", "versionName", "apk", "bytes", "sha256", "notes", "systems"):
-              matches = re.findall(r'"' + key + r'"\s*:\s*("[^"\\]*"|[0-9]+)', body)
-              assert len(matches) == 1, f"AppUpdate.kt parser mismatch for key {key}: {matches}\n{body}"
-
-          update_path = rel_out / "update.json"
-          update_path.write_text(body, encoding="utf-8")
-          print("=== Generated & validated update.json ===")
-          print(body)
-          PY
-
-      - name: Upload signed release APKs and update.json as Artifacts
+      - name: Upload signed OriginOS test APK
         uses: actions/upload-artifact@v4
         with:
-          name: OneOS-CustomROM-A05-APKs
-          path: |
-            ${{ runner.temp }}/release/OneOS-${{ env.ONEOS_VERSION_NAME }}.apk
-            ${{ runner.temp }}/release/OneOS-Probe-${{ env.ONEOS_VERSION_NAME }}.apk
-            ${{ runner.temp }}/release/OneOS-Guest-${{ env.ONEOS_VERSION_NAME }}.apk
-            ${{ runner.temp }}/release/update.json
+          name: OneOS-OriginOS-A05-Beta
+          path: ${{ runner.temp }}/originos-release/
           if-no-files-found: error
 
-      - name: Upload OneOS Probe Device Report APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: OneOS-Probe-DeviceReport-APK
-          path: |
-            ${{ runner.temp }}/release/OneOS-Probe-${{ env.ONEOS_VERSION_NAME }}.apk
-          if-no-files-found: error
-
-      - name: Publish GitHub Release (latest) for OneOS Auto-Updater
-        if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release != 'false')
+      - name: Publish experimental prerelease (not latest)
+        if: github.ref == 'refs/heads/experimental/originos-a05-connectivity' && (github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release != 'false')
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${ONEOS_RELEASE_TAG}"
-          VER="${ONEOS_VERSION_NAME}"
-          CODE="${ONEOS_VERSION_CODE}"
-          REL="${RUNNER_TEMP}/release"
-          NOTES="Automatic signed release **OneOS ${VER}** (versionCode \`${CODE}\`, based on upstream OneOS \`v0.5.50\`).
-
-          - Rebased onto upstream [\`fahadalijaved/OneOS\` v0.5.50](https://github.com/fahadalijaved/OneOS/releases/tag/v0.5.50) (PixelOS 17, One UI 9.5 on Android 16/One UI 8, Debloat, Galaxy Tab support, updated overlays & session fixes).
-          - Preserves all Galaxy A05 (\`SM-A055F\` / \`SM-A055M\`), universal custom ROM, and cross-SDK (\`SDK 36\` on \`SDK 37\`) patches.
-          - Signed with permanent OneOS-YAAP certificate (\`adbb4b39...bba8c0\`) for seamless in-app auto-updates.
-          - Includes \`update.json\` for OneOS self-updater (\`releases/latest/download/update.json\`).
-          - Also attaches root-required English \`OneOS-Probe-${VER}.apk\`."
-
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              "$REL/OneOS-${VER}.apk" \
-              "$REL/OneOS-Probe-${VER}.apk" \
-              "$REL/update.json" \
-              --repo "$GITHUB_REPOSITORY" \
-              --clobber
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest --title "OneOS ${VER}" --notes "$NOTES"
-          else
-            gh release create "$TAG" \
-              "$REL/OneOS-${VER}.apk" \
-              "$REL/OneOS-Probe-${VER}.apk" \
-              "$REL/update.json" \
-              --repo "$GITHUB_REPOSITORY" \
-              --latest \
-              --title "OneOS ${VER}" \
-              --notes "$NOTES"
-          fi
-          echo "Published latest GitHub Release: $TAG"
-
-      - name: Run root script & installd tests
-        working-directory: OneOS/app-android
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          GH_PACKAGES_USER: ${{ github.repository_owner }}
-          GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-        run: |
-          ./gradlew :core:root:test :core:safety:test --console=plain
+          set -euo pipefail
+          TAG="v${ONEOS_VERSION_NAME}-originos-a05-beta"
+          REL="$RUNNER_TEMP/originos-release"
+          NOTES="Experimental OriginOS 7 PD2609MA on Galaxy A05 SM-A055F, Project Infinity-X 4.2 Android 17.
+          Fixes the missing NetworkPolicyManager AllowedTransportsCallback API without replacing the host Tethering APEX or kernel/BPF.
+          Guards and the permanent OneOS signing certificate retained. Static checks only; device boot not yet verified.
+          Only for the exact audited host/guest hashes. Other OriginOS profiles are blocked. Not a stable update."
+          gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "OneOS ${ONEOS_VERSION_NAME} OriginOS A05 Beta" --notes "$NOTES"
 
       - name: Clean up signing keystore from runner
         if: always()

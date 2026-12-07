@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Reconstruct the audited test candidates from public OneOS overlay inputs.
+set -euo pipefail
+export TZ=UTC
+HERE=$(cd "$(dirname "$0")" && pwd)
+D="$HERE/originos-a05-delta"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+OUT=$1
+SDK=$2
+BASES="${3:-}"
+mkdir -p "$OUT"
+test ! -e "$OUT/framework.jar" && test ! -e "$OUT/services.jar"
+mkdir -p "$WORK/deps" "$WORK/classes"
+# Use exact dexlib dependencies from the audited Android SDK, falling back to
+# the upstream Maven repositories if this runner carries a different SDK.
+get() {
+    local sha=$1 path=$2 url=$3
+    if [ ! -s "$path" ]; then curl --fail --location --retry 2 --silent --show-error --max-time 180 "$url" --output "$path"; fi
+    echo "$sha  $path" | sha256sum -c -
+}
+dep() {
+    local hash=$1 rel=$2 repo=$3 name
+    name=$(basename "$rel")
+    local target="$WORK/deps/$name"
+    local source="$SDK/cmdline-tools/latest/lib/external/$rel"
+    if [ -f "$source" ] && [ "$(sha256sum "$source" | cut -d' ' -f1)" = "$hash" ]; then cp "$source" "$target"; fi
+    get "$hash" "$target" "$repo/$rel"
+}
+GOOGLE=https://dl.google.com/dl/android/maven2
+MAVEN=https://repo.maven.apache.org/maven2
+dep 11cc5e7b75b23feb65e41e28e5c225b4a77dbf7210d6cedd4bdb3f04c1f6ea24 com/android/tools/smali/smali-dexlib2/3.0.3/smali-dexlib2-3.0.3.jar "$GOOGLE"
+dep a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab com/google/guava/guava/31.1-jre/guava-31.1-jre.jar "$MAVEN"
+dep a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26 com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar "$MAVEN"
+dep 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7 com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar "$MAVEN"
+CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
+javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java"
+java_replay() { java -Xmx3g -cp "$CP" ReplayOriginOsBridge "$@"; }
+FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
+if [ -n "$BASES" ]; then
+    cp "$BASES/framework_patched.jar" "$WORK/framework.jar"
+    cp "$BASES/services_patched.jar" "$WORK/services.jar"
+fi
+get 1ce25f4cc744de26b47209919878b1bd514de1346ab879d3ab385c2897ebaf9c "$WORK/framework.jar" "$FILES/sets-2/1ce25f4cc744de26b47209919878b1bd514de1346ab879d3ab385c2897ebaf9c"
+get f1f8eaf66dbfe6702b320612c7157fec6b5da3d5e74d1b5df05b95270827a6ea "$WORK/services.jar" "$FILES/sets-1/f1f8eaf66dbfe6702b320612c7157fec6b5da3d5e74d1b5df05b95270827a6ea"
+rebuild() {
+    local n=$1 oldsha=$2 patchsha=$3 outsha=$4
+    java_replay extract "$WORK/$n.jar" "$D/$n.classes.txt" "$WORK/$n.base.dex"
+    echo "$oldsha  $WORK/$n.base.dex" | sha256sum -c -
+    zstd -q -d --patch-from="$WORK/$n.base.dex" "$D/$n.delta.zst" -o "$WORK/$n.patch.dex"
+    echo "$patchsha  $WORK/$n.patch.dex" | sha256sum -c -
+    java_replay replay "$WORK/$n.jar" "$WORK/$n.patch.dex" "$OUT/$n.jar" "$D/$n.classes.txt" "$D/$n.remove.txt" "$SDK/build-tools/36.0.0/zipalign"
+    echo "$outsha  $OUT/$n.jar" | sha256sum -c -
+}
+rebuild framework 9402010086e4be1d71467649816543bd30952872f5cfa985d18915b1bf21f444 9d34be78e14d4d0242c1f430e27af7b05038f5878879a0cfba55e368da62671b 7b83f8338e1ea62ae9e6c20ec37705ea092b1492711feb88e030c2b4bce008da
+rebuild services 67409615776f1000d83387d6197d1989c5fb49130ca66fa5e03fbeee14d096b1 4f8b7b803f33b36baee4f419e123d64ab9ced8cf16e865a08ab15af382c1bf09 33b5b3883c9987fd852d5284103b2d7741afdf0e1b04f5b7d8b7d4978de2058e
+echo "Verified deterministic framework and guarded services replay."
