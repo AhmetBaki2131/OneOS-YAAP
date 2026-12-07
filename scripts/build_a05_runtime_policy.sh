@@ -34,13 +34,14 @@ CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
 javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java"
 javac --release 11 -cp "$CP" -d "$WORK/tool" "$HERE/OneOSA05PolicyReplay.java"
 "$SDK/build-tools/36.0.0/d8" --min-api 35 --output "$WORK/dex" $(find "$WORK/tool" -name '*.class' | sort) "$WORK"/deps/*.jar
-FILES=https://github.com/fahadalijaved/OneOS-files/releases/download/sets-1
-while read -r set_id typ original base delta patch; do
+FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
+while read -r set_id typ original base delta patch bucket; do
+    case "$bucket" in sets-1|sets-2) ;; *) echo "Unrecognized source bucket"; exit 1 ;; esac
     orig="$WORK/$set_id/$typ.jar"
     dest="$WORK/policy/$set_id"
     mkdir -p "$(dirname "$orig")" "$dest"
     if [ -n "$BASES" ]; then cp "$BASES/$set_id/$typ.jar" "$orig"; fi
-    get "$original" "$orig" "$FILES/$original"
+    get "$original" "$orig" "$FILES/$bucket/$original"
     java -Xmx2g -cp "$CP" ReplayOriginOsBridge extract "$orig" "$D/$set_id/$typ.classes.txt" "$dest/$typ.base.dex"
     echo "$base  $dest/$typ.base.dex" | sha256sum -c -
     base64 -d "$D/$set_id/$typ.delta.zst.b64" > "$WORK/delta.zst"

@@ -29,6 +29,7 @@ class RuntimePolicyTests(unittest.TestCase):
         rows=[line.split() for line in pins.read_text().splitlines()]
         self.assertEqual({(r[0],r[1]) for r in rows},{(s,t) for s in ("x9u-in-1105-sultra","nothing-a","pixelos") for t in ("framework","services")})
         for r in rows:
-            self.assertEqual(len(r),6)
-            for h in r[2:]: self.assertRegex(h,r"^[0-9a-f]{64}$")
+            self.assertEqual(len(r),7)
+            for h in r[2:6]: self.assertRegex(h,r"^[0-9a-f]{64}$")
+            self.assertEqual(r[6],"sets-2" if r[0] in ("x9u-in-1105-sultra","pixelos") and r[1]=="services" else "sets-1")
 if __name__=="__main__":unittest.main()
