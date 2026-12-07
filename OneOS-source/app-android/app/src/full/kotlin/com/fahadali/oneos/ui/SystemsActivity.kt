@@ -54,8 +54,6 @@ open class SystemsActivity : ToolbarActivity() {
     override val screenTitle: CharSequence get() = getString(R.string.app_name)
 
     override val layoutRes: Int get() = R.layout.activity_systems
-    override val fixedSafeViewport: Boolean
-        get() = resources.configuration.smallestScreenWidthDp < 600
 
     override fun createFragment(): Fragment = SystemsFragment()
 
@@ -607,7 +605,6 @@ class SystemsFragment : Fragment() {
         if (newLook) {
             ring.catalog(entries.size)
             ring.radiusShare = if (resources.getBoolean(R.bool.home_two_pane)) 0.72f else 1.40f
-            ring.compactPhone = resources.configuration.smallestScreenWidthDp < 600
         }
         val state = if (revealed) carousel.layoutManager?.onSaveInstanceState() else null
         carousel.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<CarouselHolder>() {
@@ -905,12 +902,6 @@ class SystemsFragment : Fragment() {
         // A shared-element return can temporarily hide the view. Its measured
         // viewport is still valid; getGlobalVisibleRect would fall back to an
         // oversized card while hidden.
-        if (resources.configuration.smallestScreenWidthDp < 600) {
-            // The activity has already applied both system-bar and cutout
-            // insets. Do not subtract them again from this measured viewport.
-            return (carousel.height.takeIf { it > 0 } ?: carousel.measuredHeight)
-                .minus(carousel.paddingTop + carousel.paddingBottom).coerceAtLeast(1)
-        }
         val location = IntArray(2)
         carousel.getLocationInWindow(location)
         val navigation = carousel.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
@@ -958,10 +949,6 @@ class SystemsFragment : Fragment() {
         val aspect = cardAspect()
         val viewport = carousel.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         // New look: narrower than the screen so the cards turned round the drum show at each side.
-        if (newLook && resources.configuration.smallestScreenWidthDp < 600) {
-            val size = com.fahadali.oneos.core.model.CatalogGeometry.compactCard(viewport, height, aspect)
-            return size.width to size.height
-        }
         val widthLimit = if (newLook) {
             if (resources.getBoolean(R.bool.home_two_pane)) (viewport * .40f).toInt()
             else maxOf((viewport * .64f).toInt(), minOf(dp(216), (viewport * .86f).toInt()))

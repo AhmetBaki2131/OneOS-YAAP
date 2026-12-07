@@ -61,7 +61,7 @@ internal object SeslToolbarCompatibility {
         return true
     }
 
-    fun install(root: ViewGroup, floatingToolbar: Boolean = true) {
+    fun install(root: ViewGroup) {
         // The older wrapper adds a bottom corner mask over its scrolling page.
         // Keep all host pages open to the transparent navigation edge.
         descendants(root).filter { it.id == dev.oneuiproject.oneui.design.R.id.tbl_bottom_corners }
@@ -94,9 +94,6 @@ internal object SeslToolbarCompatibility {
         enableNativeFadingEdges()
         // Preference fragments and lazy queue content attach their lists later.
         root.viewTreeObserver.addOnGlobalLayoutListener { enableNativeFadingEdges() }
-        // The phone catalogue is a fixed horizontal pager, not a vertical
-        // scrolling page. Keep its original non-expanding toolbar in layout.
-        if (!floatingToolbar) return
         val appBars = descendants(root).filterIsInstance<AppBarLayout>().toList()
         for (appBar in appBars) {
             val coordinator = appBar.parent as? CoordinatorLayout ?: continue
