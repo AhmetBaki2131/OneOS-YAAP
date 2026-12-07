@@ -48,3 +48,35 @@ The input checks and source anchors passed against the supplied files and reposi
 The experimental branch can reconstruct the same class bodies and resources from the two exact, already published OneOS overlay JARs with small class-level Zstandard deltas. No uploaded ROM JAR or donor archive is checked into GitHub. The replay removes only the two OneOS Vivo helper classes that are absent from the original, unbound AOSP guest framework and restores the original guest camera/telephony/configuration classes. All 39,247 framework and 22,890 guarded services class definitions (per JAR) and 156 non-DEX resources match the original audited candidate, including its policy bridge. The replay uses deterministic ZIP metadata and separately pinned output SHA-256 hashes; --public-replay selects these exact hashes when preparing the isolated build.
 
 The branch-specific workflow rebuilds and verifies the exact inputs, requires the existing permanent signing certificate, runs the signed APK staging audit and publishes only a separately named prerelease, not latest, with no updater manifest. The Android host and OriginOS guest bytes are checked before either JAR can be mounted in the guest. Device/ART boot and network policy behavior remain unverified.
+
+## Home-start regression correction (0.5.82 candidate)
+
+A05 logs from 0.5.81 show that the network-policy bridge mounted, ART compiled,
+and SystemServer started ActivityManager and PackageManager. The captured
+SystemServer crash is a NullPointerException at ActivityStarter.executeRequest
+line 2433 on IVivoMultiWindowManager.isInMinimizedMultiWindow() while
+startHomeOnAllDisplays runs. This is the same failure documented in
+OneOS-source/docs/originos.md, first runs item 5. The original replay delta
+replaced VivoMwUtils and other Vivo-only compatibility classes with stock bodies,
+removing upstream's existing multi-window initialization guard even though it
+is unrelated to the AOSP camera/IMS Binder ABI.
+
+The public replay now keeps the published original VivoMwUtils, FtFeature,
+QoSFeature, VivoConfigStoreHelper, FtDeviceInfo, VivoJavaJsonOperate and both
+OneOSVivo helper definitions. This preserves the multi-window manager creation
+flag, staged feature list, software blur support, phone-type handling and
+missing Vivo camera-config timeout guard. No change to the camera Binder
+mapping, network-policy replacements, services delta, host graphics, staged
+data-isolation guards, kernel or host tethering. The original pinned delta
+is still verified in full before excluding these six replacements and two
+removals. The replay verifies canonical equality of all unaffected classes and
+non-DEX resources with the published guarded input, and verifies that the
+retained replacements match the old audited delta exactly. It checks the
+multi-window initializer's true flag before and after the replay.
+
+New public replay framework SHA-256:
+`a4feb6b90ca4b07d44bb4a8d94349fe65c73396b10ca4c7b0e1d3dacdcf97bbb`
+
+The old services output hash remains unchanged. Static verification does not
+establish device boot or runtime correctness; other compatibility failures may
+remain.

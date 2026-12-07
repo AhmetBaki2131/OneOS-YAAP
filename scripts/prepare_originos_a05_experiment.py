@@ -28,7 +28,7 @@ CANDIDATE = {
 }
 
 REPLAY_CANDIDATE = {
-    "framework_patched.jar": ("framework.jar", "7b83f8338e1ea62ae9e6c20ec37705ea092b1492711feb88e030c2b4bce008da"),
+    "framework_patched.jar": ("framework.jar", "a4feb6b90ca4b07d44bb4a8d94349fe65c73396b10ca4c7b0e1d3dacdcf97bbb"),
     "services_patched.jar": ("services.jar", "33b5b3883c9987fd852d5284103b2d7741afdf0e1b04f5b7d8b7d4978de2058e"),
 }
 
@@ -136,7 +136,7 @@ def prepare(root: Path, candidate: Path, check: bool) -> None:
             raise ValueError(f"Unsupported candidate {filename}")
     sums = {n: v[1] for n, v in CANDIDATE.items()}
     guards = replace_hashes(graw.decode(), sums)
-    guards += "# PRIVATE A05/Infinity-X network-policy bridge; camera ABI is the stock AOSP guest ABI. All other guards retained.\n"
+    guards += "# PRIVATE A05/Infinity-X network-policy bridge; camera Binder ABI is the stock guest ABI. Published Vivo feature, config and multi-window guards retained in public replay.\n"
     sums["guards.txt"] = digest(guards.encode())
     manifest = replace_hashes(sfile.read_text(), sums)
     manifest += "# PRIVATE experiment: do not publish or use on another device.\n"

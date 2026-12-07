@@ -309,6 +309,7 @@ jobs:
           REL="$RUNNER_TEMP/originos-release"
           NOTES="Experimental OriginOS 7 PD2609MA on Galaxy A05 SM-A055F, Project Infinity-X 4.2 Android 17.
           Fixes the missing NetworkPolicyManager AllowedTransportsCallback API without replacing the host Tethering APEX or kernel/BPF.
+          Fixes the confirmed ActivityStarter.java:2433 SystemServer crash by retaining the published Vivo multi-window, feature/config-store, phone-type and camera JSON guards; the network-policy bridge and AOSP camera Binder ABI are unchanged.
           A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
           Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
           Only for the exact audited host/guest hashes. Other OriginOS profiles are blocked. Not a stable update."

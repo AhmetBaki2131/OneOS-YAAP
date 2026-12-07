@@ -47,7 +47,7 @@ public final class OriginOsGuardAudit {
         }
         return result;
     }
-    private static void verify(File before, File after, Set<String> changed) throws Exception {
+    static void verify(File before, File after, Set<String> changed) throws Exception {
         var baseline = OriginOsNetworkPolicyBridge.classes(before);
         var candidate = OriginOsNetworkPolicyBridge.classes(after);
         var expected = new HashSet<>(baseline.keySet()); expected.addAll(changed);

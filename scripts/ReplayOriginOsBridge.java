@@ -9,6 +9,8 @@ import java.util.*;
 import java.util.zip.*;
 import com.android.tools.smali.dexlib2.*;
 import com.android.tools.smali.dexlib2.iface.*;
+import com.android.tools.smali.dexlib2.iface.instruction.*;
+import com.android.tools.smali.dexlib2.iface.reference.*;
 import com.android.tools.smali.dexlib2.immutable.*;
 public final class ReplayOriginOsBridge {
  static final Opcodes OPS=Opcodes.forApi(35);
@@ -71,6 +73,61 @@ public final class ReplayOriginOsBridge {
    System.out.println(output+" SHA-256 "+OriginOsNetworkPolicyBridge.sha(output));
   }finally{Files.deleteIfExists(raw);}
  }
+ // The network bridge was originally diffed against the stock guest framework.
+ // That also reverted upstream Vivo compatibility code unrelated to AOSP
+ // camera/IMS Binder ABI. Preserve these exact published guard classes.
+ static final Set<String> VIVO_GUARDS=Set.of(
+  "Landroid/util/VivoMwUtils;", "Landroid/util/FtFeature;",
+  "Landroid/util/QoSFeature;", "Landroid/util/VivoConfigStoreHelper;",
+  "Landroid/util/FtDeviceInfo;", "Landroid/hardware/camera2/vivo_ext/VivoJavaJsonOperate;");
+ static final Set<String> VIVO_HELPERS=Set.of(
+  "Loneos/vivo/OneOSVivoConfigStore;", "Loneos/vivo/OneOSVivoFeatures;");
+ static boolean advancedMultiwindowEnabled(ClassDef c) {
+  var clinit=OriginOsNetworkPolicyBridge.find(c,"<clinit>()V");
+  Instruction prev=null;
+  int hits=0;
+  for(var ins:clinit.getImplementation().getInstructions()){
+   if(ins.getOpcode()==Opcode.SPUT_BOOLEAN && ins instanceof ReferenceInstruction ri &&
+      ri.getReference() instanceof FieldReference f &&
+      f.getDefiningClass().equals(c.getType()) &&
+      f.getName().equals("IS_SUPPORT_ADVANCED_MULTIWINDOW")){
+    if(!(prev instanceof OneRegisterInstruction r && prev instanceof NarrowLiteralInstruction n &&
+       prev.getOpcode()==Opcode.CONST_4 && n.getNarrowLiteral()==1 &&
+       r.getRegisterA()==((OneRegisterInstruction)ins).getRegisterA()))return false;
+    hits++;
+   }
+   prev=ins;
+  }
+  return hits==1;
+ }
+ static void replayVivoGuarded(File original,File delta,File output,Set<String> wanted,Set<String> removed,String zipalign)throws Exception{
+  var changes=dexClasses(delta);
+  need(changes.keySet().equals(wanted),"unexpected replacement classes");
+  var orig=OriginOsNetworkPolicyBridge.classes(original);
+  need(wanted.containsAll(VIVO_GUARDS),"expected old replay to contain all Vivo guard replacements");
+  need(removed.equals(VIVO_HELPERS),"unexpected helper removal list");
+  need(orig.keySet().containsAll(VIVO_GUARDS)&&orig.keySet().containsAll(VIVO_HELPERS),"published Vivo guards missing");
+  String mw="Landroid/util/VivoMwUtils;";
+  need(advancedMultiwindowEnabled(orig.get(mw)),"published multi-window guard missing");
+  need(!advancedMultiwindowEnabled(changes.get(mw)),"old delta did not reproduce missing multi-window guard");
+  var retainedChanges=new TreeSet<>(wanted);
+  retainedChanges.removeAll(VIVO_GUARDS);
+  for(var n:VIVO_GUARDS)changes.remove(n);
+  Path filtered=Files.createTempFile("oneos-vivo-guarded-",".dex");
+  try {
+   Files.write(filtered,dexBytes(changes.values(),OPS));
+   replay(original,filtered.toFile(),output,retainedChanges,Set.of(),zipalign);
+   // Verify every unrelated class and ZIP resource against the published
+   // guarded input, plus every replacement body against the audited old delta.
+   OriginOsGuardAudit.verify(original,output,retainedChanges);
+   var result=OriginOsNetworkPolicyBridge.classes(output);
+   need(advancedMultiwindowEnabled(result.get(mw)),"multi-window guard not retained");
+   var patched=new ArrayList<ClassDef>();
+   for(var n:retainedChanges)patched.add(result.get(n));
+   need(Arrays.equals(dexBytes(changes.values(),OPS),dexBytes(patched,OPS)),"replacement classes changed");
+   System.out.println("PASS: 6 published Vivo guard classes and 2 helpers retained; all network and AOSP ABI replacements identical.");
+  } finally { Files.deleteIfExists(filtered); }
+ }
  public static void main(String[] a)throws Exception{
   if(a.length==3&&a[0].equals("list")){
    Files.write(Path.of(a[2]),dexClasses(new File(a[1])).keySet());return;
@@ -78,9 +135,12 @@ public final class ReplayOriginOsBridge {
   if(a.length==4&&a[0].equals("extract")){
    extract(new File(a[1]),lines(a[2]),new File(a[3]));return;
   }
+  if(a.length==7&&a[0].equals("replay-vivo-guarded")){
+   replayVivoGuarded(new File(a[1]),new File(a[2]),new File(a[3]),lines(a[4]),lines(a[5]),a[6]);return;
+  }
   if(a.length==7&&a[0].equals("replay")){
    replay(new File(a[1]),new File(a[2]),new File(a[3]),lines(a[4]),lines(a[5]),a[6]);return;
   }
-  throw new IllegalArgumentException("list <patch dex> <list>; extract <base jar> <class list> <base dex>; replay <base jar> <patch dex> <output jar> <class list> <remove list> <zipalign>");
+  throw new IllegalArgumentException("list <patch dex> <list>; extract <base jar> <class list> <base dex>; replay[-vivo-guarded] <base jar> <patch dex> <output jar> <class list> <remove list> <zipalign>");
  }
 }
