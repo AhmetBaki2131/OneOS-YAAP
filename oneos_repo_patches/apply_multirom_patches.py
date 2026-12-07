@@ -47,22 +47,36 @@ def transform(root):
         for kv in $CO_PERF; do''')
     edit(props, 'echo "guest_props: ColorOS Lite props set (sys.gcsupression.optimize.enable=false, dex2oat-threads=2, ANDR-PERF-CLIENT-SYS/UAH_CLIENT silenced)"',
          'echo "guest_props: ColorOS compatibility props: $CO_PERF (diagnostic logs retained)"')
-    # Remove unsupported ColorOS packages from Android user 0 after PackageManager
-    # is ready. This is a real per-user uninstall, not a bind mount or disable.
-    # Keep IMS/RIL/APN/carrier packages so LTE and modem-supported LTE-A remain.
+    # Feature XML removes unavailable hardware before guest services start.
+    # Only disable known IR frontends, in a verified guest mount namespace;
+    # don't uninstall Samsung Camera, wallet, NFC resources or core packages.
     edit(switch, '''sleep 3
 # SIM: host radio''', '''sleep 3
-# Galaxy A05 has no NFC, IR blaster or 5G modem. Remove their ColorOS frontends
-# from user 0; leave the underlying read-only image and LTE telephony intact.
-if G /system/bin/pm path com.oplus.consumerIRApp 2>/dev/null | grep -q package; then
-    a05_removed=0
-    for p in com.oplus.consumerIRApp com.finshell.fin com.coloros.onekeylockscreen \
-             com.android.nfc com.android.se com.android.nfc.common.overlay com.android.nfc.resources.overlay.common \
-             com.android.uwb.resources com.android.uwb.resources.overlay.common com.google.android.uwb.resources.overlay.common \
-             com.oplus.nearcomm com.oplus.virtualcomm com.oplus.virtualcomm2 com.oplus.nas.virtualdata; do
-        G /system/bin/pm uninstall --user 0 "$p" 2>/dev/null | grep -q Success && a05_removed=$((a05_removed + 1))
+if grep -Eq '^  "profile": "a05-[fm]",$' "$STAGE/.oneos_stage"; then
+    for p in com.oplus.consumerIRApp com.duokan.phone.remotecontroller; do
+        a05_ns=$(readlink "/proc/$PID/ns/mnt" 2>/dev/null)
+        [ -n "$a05_ns" ] && [ "$a05_ns" != "$(readlink /proc/1/ns/mnt)" ] &&
+            [ "$a05_ns" = "$(cat "$STAGE/guest_mntns" 2>/dev/null)" ] || break
+        if timeout 5 "$BB" nsenter -t "$PID" -m /system/bin/sh /data/oneos_genv.sh /system/bin/pm path "$p" 2>/dev/null | grep -q '^package:'; then
+            timeout 5 "$BB" nsenter -t "$PID" -m /system/bin/sh /data/oneos_genv.sh /system/bin/pm disable-user --user 0 "$p" 2>/dev/null &&
+                echo "A05 hardware: disabled IR frontend $p (guest user only)"
+        fi
     done
-    echo "A05 ColorOS trim: uninstalled $a05_removed IR, wallet/NFC/eSE, UWB, one-key and virtual-radio packages from user 0 (IMS/RIL/LTE/LTE-A kept)"
+    # Record whether PackageManager honored the early guest feature exclusions.
+    # This also distinguishes a missing feature XML mount from a donor service
+    # that ignores the Android feature API.
+    a05_ns=$(readlink "/proc/$PID/ns/mnt" 2>/dev/null)
+    if [ -n "$a05_ns" ] && [ "$a05_ns" != "$(readlink /proc/1/ns/mnt)" ] &&
+       [ "$a05_ns" = "$(cat "$STAGE/guest_mntns" 2>/dev/null)" ] &&
+       a05_seen=$(timeout 8 "$BB" nsenter -t "$PID" -m /system/bin/sh /data/oneos_genv.sh /system/bin/pm list features 2>/dev/null); then
+        a05_remaining=''
+        for a05_feature in $ONEOS_A05_ABSENT_FEATURES; do
+            if printf '%s\n' "$a05_seen" | cut -d= -f1 | grep -qxF "feature:$a05_feature"; then
+                a05_remaining="$a05_remaining $a05_feature"
+            fi
+        done
+        echo "A05 hardware: unsupported features still advertised: ${a05_remaining:-none}"
+    fi
 fi
 # SIM: host radio''')
     # WingCam passes a component name to AppOps on ColorOS (live A05 evidence).
@@ -79,11 +93,7 @@ fi
     rm -rf "$STAGE"/data/app/*/com.sec.android.app.camera-* 2>/dev/null''',
          '''    # Preserve installed user cameras and Android's normal update precedence.''')
     edit(switch, '''# WingCam permissions.
-n=0;''', '''# Remove a broken WingCam copy left by an older ColorOS session.
-if [ "${ONEOS_GUEST_WINGCAM:-0}" != 1 ]; then
-    G /system/bin/pm uninstall --user 0 com.sec.android.app.camera >/dev/null 2>&1 || true
-fi
-# Optional WingCam only; permissions cannot repair an attribution/ABI mismatch.
+n=0;''', '''# Optional WingCam only; permissions cannot repair an attribution/ABI mismatch.
 if [ "${ONEOS_GUEST_WINGCAM:-0}" = 1 ]; then
 n=0;''')
     edit(switch, '''    echo "WingCam permissions granted"

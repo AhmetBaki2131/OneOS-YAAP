@@ -1,0 +1,132 @@
+"""Offline regressions for A05 guest feature masking; no real Android commands or mounts."""
+import os
+import sys
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "oneos_repo_patches"))
+from apply_a05_hardware_policy import patch_switch, patch_prepare
+SWITCH = patch_switch((ROOT / "OneOS-source/switcher/assets/oneos_switch.sh").read_text())
+PREPARE = patch_prepare((ROOT / "OneOS-source/switcher/assets/guest_prepare.sh").read_text())
+PATCH = (ROOT / "oneos_repo_patches/apply_multirom_patches.py").read_text()
+POLICY = SWITCH.split("# A05 hardware policy:", 1)[1].split(
+    "# Every ColorOS set", 1
+)[0].split("\n", 1)[1]
+MASK = PREPARE.split("# Suppress donor feature declarations", 1)[1].split(
+    "# Nothing of the guest on One UI's own partitions", 1
+)[0].split("\n", 1)[1]
+REAL_DIRS = "debloat_real_dirs() {" + PREPARE.split("debloat_real_dirs() {", 1)[1].split("\nDB_PKGS=", 1)[0]
+IMAGES = [
+    "coloros17-findx9u-in-1105", "oxygenos16-cph2745", "infinityx41-findx9u",
+    "lineage24-infiniti", "hyperos-lhasa", "hyperos-hongkong",
+    "nothingos5-asteroids", "pixelos17-onyx", "evox17-garnet",
+    "originos7-pd2609ma", "oneui95-s948b",
+]
+BASE = {
+    "android.hardware.nfc", "android.hardware.consumerir", "android.hardware.uwb",
+    "android.hardware.fingerprint", "android.hardware.telephony.euicc",
+    "android.hardware.sensor.hinge_angle",
+}
+KEEP = {
+    "android.hardware.sensor.accelerometer", "android.hardware.sensor.light",
+    "android.hardware.sensor.proximity", "android.hardware.camera",
+    "android.hardware.telephony", "android.hardware.wifi", "android.hardware.bluetooth",
+}
+
+class HardwarePolicyTest(unittest.TestCase):
+    def probe(self, profile, image="", features=(), ok=True):
+        script = POLICY.replace("timeout 8 /system/bin/pm list features", "fake_pm")
+        fake = "fake_pm() { " + (
+            "printf '%s\\n' \"$TEST_FEATURES\"" if ok else "return 1"
+        ) + "; }\n"
+        env = dict(os.environ, ONEOS_PROFILE=profile, TEST_IMAGE=image,
+                   TEST_FEATURES="\n".join("feature:" + f for f in features))
+        result = subprocess.run(
+            ["sh", "-c", fake + script + '\nprintf "\\nMASK=%s\\n" "$ONEOS_A05_ABSENT_FEATURES"; env | grep "^ONEOS_GUEST_" || true'],
+            env=env, capture_output=True, text=True, check=True,
+        ).stdout
+        mask = set(next(x for x in result.splitlines() if x.startswith("MASK="))[5:].split())
+        knobs = dict(x.split("=", 1) for x in result.splitlines() if x.startswith("ONEOS_GUEST_"))
+        return mask, knobs, result
+
+    def test_each_a05_rom_uses_same_real_hardware_policy(self):
+        for profile in ("a05-f", "a05-m"):
+            for image in IMAGES:
+                with self.subTest(profile=profile, image=image):
+                    mask, knobs, _ = self.probe(profile, image, KEEP | {"android.hardware.touchscreen", "android.hardware.sensor.gyroscope=1"})
+                    self.assertTrue(BASE <= mask)
+                    self.assertFalse(KEEP & mask)
+                    self.assertNotIn("android.hardware.sensor.gyroscope", mask)
+                    self.assertIn("android.hardware.sensor.compass", mask)
+                    self.assertIn("android.hardware.sensor.barometer", mask)
+                    for key in ("BIOMETRICS", "FP_OWN", "NFC_APP", "ESIM_MANAGER", "REVERSE_WIRELESS",
+                                "CHARGING_BRIDGE", "AOD", "PANORAMIC_AOD", "VIVO_NRT", "VIVO_EXTRAS",
+                                "HOVER_PROX", "CAM_SENSORS", "WINGCAM", "UNIRENDER", "VIVO_FOLD"):
+                        self.assertEqual(knobs["ONEOS_GUEST_" + key], "0", key)
+                    self.assertEqual(knobs["ONEOS_GUEST_FORM"], "phone")
+                    self.assertEqual(knobs["ONEOS_GUEST_FOLD"], "off")
+
+    def test_failed_or_incomplete_probe_never_invents_sensor_absence(self):
+        for features, ok in [((), False), (["android.hardware.sensor.light"], True)]:
+            mask, _, log = self.probe("a05-f", features=features, ok=ok)
+            self.assertTrue(BASE <= mask)
+            self.assertFalse(KEEP & mask)
+            self.assertNotIn("android.hardware.sensor.gyroscope", mask)
+            self.assertIn("probe unavailable", log)
+
+    def test_other_device_not_changed(self):
+        mask, knobs, _ = self.probe("f8u", features=KEEP)
+        self.assertFalse(mask)
+        self.assertNotIn("ONEOS_GUEST_FORM", knobs)
+
+    def test_feature_xml_and_package_hiding(self):
+        with tempfile.TemporaryDirectory() as raw:
+            d = Path(raw)
+            guest = d / "guest"
+            perms = guest / "system/etc/permissions"
+            nfc = guest / "system/priv-app/NfcNci"
+            camera = guest / "system/priv-app/Camera"
+            ir = guest / "product/app/MiRemote"
+            for folder in (perms, nfc, camera, ir, d / "stage/tmp"):
+                folder.mkdir(parents=True)
+            for f in (nfc / "NfcNci.apk", camera / "Camera.apk", ir / "MiRemote.apk"):
+                f.write_text("fixture")
+            (perms / "platform.xml").write_text("<permissions/>")
+            bb = d / "bb"
+            bb.write_text("""#!/bin/sh
+case "$1" in
+find) shift; exec find "$@" ;;
+unzip) case "$3" in *NfcNci.apk) echo com.android.nfc ;; *MiRemote.apk) echo com.duokan.phone.remotecontroller ;; esac ;;
+chcon) exit 0 ;;
+mount) if [ "$2" = --bind ]; then cp "$3" "$4"; else echo "hide:$7" >> "$CALLS"; fi ;;
+*) exit 1 ;;
+esac
+""")
+            bb.chmod(0o755)
+            env = dict(os.environ, ONEOS_PROFILE="a05-m", ROOTFS=str(guest), STAGE=str(d / "stage"),
+                       BB=str(bb), CALLS=str(d / "calls"),
+                       ONEOS_A05_ABSENT_FEATURES=" ".join(sorted(BASE)) + " android.hardware.bad<xml")
+            fake_farm = 'farm_dir() { touch "$1/$3"; }\n'
+            output = subprocess.run(["sh", "-c", REAL_DIRS + "\n" + fake_farm + MASK],
+                                    env=env, text=True, capture_output=True, check=True).stdout
+            xml = ET.parse(perms / "oneos-a05-unavailable.xml")
+            self.assertEqual({item.get("name") for item in xml.getroot()}, BASE)
+            self.assertTrue(all(item.tag == "unavailable-feature" for item in xml.getroot()))
+            self.assertIn("hid standalone unsupported NFC/IR package /system/priv-app/NfcNci", output)
+            self.assertIn("hid standalone unsupported NFC/IR package /product/app/MiRemote", output)
+            self.assertNotIn("Camera", output)
+            self.assertEqual((perms / "platform.xml").read_text(), "<permissions/>")
+            self.assertEqual((camera / "Camera.apk").read_text(), "fixture")
+
+    def test_no_destructive_package_uninstall(self):
+        self.assertNotIn("pm uninstall --user 0", PATCH)
+        self.assertIn('pm disable-user --user 0 "$p"', PATCH)
+        self.assertIn('cat "$STAGE/guest_mntns"', PATCH)
+        self.assertNotIn("com.coloros.onekeylockscreen", PATCH)
+
+if __name__ == "__main__":
+    unittest.main()

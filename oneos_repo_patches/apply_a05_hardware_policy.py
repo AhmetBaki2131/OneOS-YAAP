@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""A05F/M guest-only hardware/service policy, applied after existing patches."""
+import argparse
+from pathlib import Path
+
+SWITCH_ANCHOR = 'echo "Preflight passed (ONEOS_APP=$APP, profile ${ONEOS_PROFILE:-none}, busybox $BB, resetprop $RP, mount namespace $SELF_NS)"\n\n'
+PREPARE_ANCHOR = "# Nothing of the guest on One UI's own partitions (host_part_mounts, top)."
+
+SWITCH_BLOCK = r"""# A05 hardware policy: before stopping the host framework, snapshot its actual
+# feature list. Never infer the sensor set from the donor phone or guest props.
+# All values passed to the guest are fixed feature identifiers, not host output.
+ONEOS_A05_ABSENT_FEATURES=''
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        # Both A05 variants lack physical NFC/IR/UWB/fingerprint/eSIM hardware.
+        # Keep real proximity, light and accelerometer; leave camera/radio/audio intact.
+        ONEOS_A05_ABSENT_FEATURES="android.hardware.nfc android.hardware.nfc.hce android.hardware.nfc.hcef android.hardware.nfc.any android.hardware.nfc.beam android.hardware.nfc.ese android.hardware.nfc.uicc android.hardware.consumerir android.hardware.uwb android.hardware.fingerprint android.hardware.telephony.euicc android.hardware.telephony.euicc.mep android.hardware.sensor.hinge_angle"
+        if A05_HOST_FEATURES=$(timeout 8 /system/bin/pm list features 2>/dev/null) &&
+           printf '%s\n' "$A05_HOST_FEATURES" | cut -d= -f1 | grep -qx 'feature:android.hardware.touchscreen'; then
+            for a05_feature in android.hardware.biometrics.face android.hardware.sensor.gyroscope \
+                android.hardware.sensor.compass android.hardware.sensor.barometer \
+                android.hardware.sensor.relative_humidity android.hardware.sensor.ambient_temperature \
+                android.hardware.sensor.heart_rate android.hardware.sensor.heart_rate.ecg \
+                android.hardware.sensor.hifi_sensors android.hardware.sensor.dynamic.head_tracker \
+                android.hardware.sensor.accelerometer_limited_axes android.hardware.sensor.gyroscope_limited_axes; do
+                if ! printf '%s\n' "$A05_HOST_FEATURES" | cut -d= -f1 | grep -qxF "feature:$a05_feature"; then
+                    ONEOS_A05_ABSENT_FEATURES="$ONEOS_A05_ABSENT_FEATURES $a05_feature"
+                fi
+            done
+            echo "A05 hardware: host feature probe succeeded (existing sensors retained)"
+        else
+            echo "A05 hardware: host feature probe unavailable; fixed hardware exclusions only"
+        fi
+        unset A05_HOST_FEATURES
+        # These are optional OneOS donor-specific bridges, not host HAL services.
+        export ONEOS_GUEST_FORM=phone ONEOS_GUEST_FOLD=off ONEOS_COVER_TSP=0
+        export ONEOS_GUEST_FOLD_CONTINUE=0 ONEOS_GUEST_UNFOLD_PORTRAIT=0
+        export ONEOS_GUEST_COMPACT_WINDOW=0 ONEOS_GUEST_WALLPAPER_GRID=0
+        export ONEOS_GUEST_FOLD_CUTOUT=0 ONEOS_GUEST_VIVO_FOLD=0
+        export ONEOS_GUEST_BIOMETRICS=0 ONEOS_GUEST_FP_OWN=0
+        export ONEOS_GUEST_NFC_APP=0 ONEOS_GUEST_ESIM_MANAGER=0
+        export ONEOS_GUEST_REVERSE_WIRELESS=0 ONEOS_GUEST_CHARGING_BRIDGE=0
+        export ONEOS_GUEST_AOD=0 ONEOS_GUEST_PANORAMIC_AOD=0 ONEOS_GUEST_DT2W_AOD=0 ONEOS_GUEST_VIVO_AOD=0
+        export ONEOS_GUEST_HOVER_PROX=0 ONEOS_GUEST_CAM_SENSORS=0
+        # The optional Vivo transition worker can retry 30 times and
+        # accesses a Vivo-specific kernel node absent from the A05.
+        export ONEOS_GUEST_VIVO_NRT=0 ONEOS_GUEST_VIVO_BLUR=0
+        # Keep upstream's proven exclusions of donor-only algorithm daemons
+        # and Qualcomm rendering extensions; leave normal HWUI/GLES intact.
+        export ONEOS_GUEST_VIVO_EXTRAS=0 ONEOS_GUEST_OEM_NFC=0
+        export ONEOS_GUEST_UNIRENDER=0 ONEOS_GUEST_WINGCAM=0
+        echo "A05 hardware: unsupported donor features:$ONEOS_A05_ABSENT_FEATURES"
+        ;;
+esac
+export ONEOS_A05_ABSENT_FEATURES
+
+"""
+PREPARE_BLOCK = r"""
+# Suppress donor feature declarations before PackageManager/SystemServer runs.
+# SystemConfig processes unavailable-feature after all feature XML.
+# The base image, original host permissions and all HAL binaries stay untouched.
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        # OxygenOS's persistent NfcNci is a confirmed donor-HAL crash loop.
+        # Apply the same read-only hide on A05 across other donors, but only
+        # to standalone NFC/IR packages, never an APEX or a shared folder.
+        for a05_partition in /system /system_ext /system/system_ext /product /system/product /my_product; do
+            for a05_kind in app priv-app; do
+                for a05_app in NfcNci NfcNciApex ConsumerIRApp MiRemote MiRemoteController RemoteController; do
+                    a05_path="$a05_partition/$a05_kind/$a05_app"
+                    debloat_real_dirs "$a05_path" || continue
+                    a05_dir="$ROOTFS$a05_path"
+                    a05_count=$($BB find "$a05_dir" -maxdepth 1 -type f -name '*.apk' | wc -l)
+                    [ "$a05_count" = 1 ] || continue
+                    for a05_apk in "$a05_dir"/*.apk; do
+                        [ -f "$a05_apk" ] && [ ! -L "$a05_apk" ] || continue
+                        $BB unzip -p "$a05_apk" AndroidManifest.xml 2>/dev/null | tr -d '\000' |
+                            grep -aqE 'com\.android\.nfc|com\.oplus\.consumerIRApp|com\.duokan\.phone\.remotecontroller' || continue
+                        if $BB mount -t tmpfs -o ro,size=4k,mode=755 tmpfs "$a05_dir"; then
+                            echo "A05 hardware: hid standalone unsupported NFC/IR package $a05_path"
+                        fi
+                    done
+                done
+            done
+        done
+        A05_PERM="$ROOTFS/system/etc/permissions"
+        A05_XML=oneos-a05-unavailable.xml
+        if [ -n "${ONEOS_A05_ABSENT_FEATURES:-}" ] &&
+           debloat_real_dirs /system/etc/permissions &&
+           [ ! -e "$A05_PERM/$A05_XML" ] && [ ! -L "$A05_PERM/$A05_XML" ]; then
+            A05_WORK=$(mktemp -d "$STAGE/tmp/a05-features.XXXXXX")
+            if [ -n "$A05_WORK" ] && [ -d "$A05_WORK" ]; then
+                {
+                    printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<permissions>'
+                    for a05_feature in $ONEOS_A05_ABSENT_FEATURES; do
+                        case "$a05_feature" in
+                            android.hardware.*)
+                                case "$a05_feature" in *[!a-zA-Z0-9._]*) continue ;; esac
+                                printf '    <unavailable-feature name="%s" />\n' "$a05_feature" ;;
+                        esac
+                    done
+                    printf '%s\n' '</permissions>'
+                } > "$A05_WORK/$A05_XML"
+                if chmod 644 "$A05_WORK/$A05_XML" &&
+                   $BB chcon u:object_r:system_file:s0 "$A05_WORK/$A05_XML" &&
+                   farm_dir "$A05_PERM" "$A05_WORK/permissions" "$A05_XML" &&
+                   $BB mount --bind "$A05_WORK/$A05_XML" "$A05_PERM/$A05_XML" &&
+                   cmp -s "$A05_WORK/$A05_XML" "$A05_PERM/$A05_XML"; then
+                    echo "A05 hardware: unavailable-feature XML mounted in the guest only"
+                else
+                    echo "!!! A05 hardware: unable to mount feature exclusions; check mount diagnostics"
+                fi
+            else
+                echo "!!! A05 hardware: could not create feature overlay work directory"
+            fi
+        else
+            echo "!!! A05 hardware: feature snapshot or real guest permissions folder unavailable"
+        fi
+        ;;
+esac
+
+"""
+
+def replace_once(source, anchor, replacement):
+    if source.count(anchor) != 1 or replacement in source:
+        raise ValueError("A05 hardware policy expected one unpatched anchor: " + anchor[:80])
+    return source.replace(anchor, replacement)
+
+def patch_switch(source):
+    return replace_once(source, SWITCH_ANCHOR, SWITCH_ANCHOR + SWITCH_BLOCK)
+
+def patch_prepare(source):
+    return replace_once(source, PREPARE_ANCHOR, PREPARE_BLOCK + PREPARE_ANCHOR)
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    outputs = []
+    for rel, fn in (("switcher/assets/oneos_switch.sh", patch_switch),
+                    ("switcher/assets/guest_prepare.sh", patch_prepare)):
+        path = args.root / rel
+        outputs.append((path, fn(path.read_text(encoding="utf-8"))))
+    for path, content in outputs:
+        if not args.check:
+            path.write_text(content, encoding="utf-8", newline="\n")
+        print(("CHECK " if args.check else "PATCH ") + str(path))
+if __name__ == "__main__":
+    main()

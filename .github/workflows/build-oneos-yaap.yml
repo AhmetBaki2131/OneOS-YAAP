@@ -46,6 +46,15 @@ jobs:
           python3 yaap/oneos_repo_patches/apply_android15_16_17_compat.py --root "$PWD/OneOS"
           cp yaap/oneos_repo_patches/AndroidHostMatrixTest.kt OneOS/app-android/core/model/src/test/kotlin/com/fahadali/oneos/core/model/AndroidHostMatrixTest.kt
 
+      - name: Audit A05 donor hardware exclusions (both variants)
+        run: |
+          python3 -m unittest discover -s yaap/scripts -p test_a05_hardware_policy.py -v
+          python3 yaap/oneos_repo_patches/apply_a05_hardware_policy.py --root "$PWD/OneOS" --check
+          python3 yaap/oneos_repo_patches/apply_a05_hardware_policy.py --root "$PWD/OneOS"
+          bash -n OneOS/switcher/assets/oneos_switch.sh
+          bash -n OneOS/switcher/assets/guest_prepare.sh
+          bash -n OneOS/switcher/assets/guest_start.sh
+
       - name: Compute strictly increasing release version and patch Gradle config
         env:
           RUN_NUMBER: ${{ github.run_number }}
@@ -314,6 +323,7 @@ jobs:
           NOTES="Experimental OriginOS 7 PD2609MA on Galaxy A05 SM-A055F, Project Infinity-X 4.2 Android 17.
           Fixes the missing NetworkPolicyManager AllowedTransportsCallback API without replacing the host Tethering APEX or kernel/BPF.
           Fixes the confirmed ActivityStarter.java:2433 SystemServer crash by retaining the published Vivo multi-window, feature/config-store, phone-type and camera JSON guards; the network-policy bridge and AOSP camera Binder ABI are unchanged.
+          A05F/M multi-ROM hardware policy: guest-only NFC/IR, biometric, UWB/eSIM, optional sensor and fold/AOD exclusions. Host accelerometer, light, proximity, Wi-Fi, LTE and normal graphics retained. Donor-specific Vivo services and Qualcomm rendering extras disabled; no package uninstall. Offline policy tests passed; device boots not yet verified.
           OriginOS transition crash fix: preserve both start/finish transition paths when VivoSensorImpl is not yet available; notify the sensor normally when present. Offline class and resource audit passed; no live boot verification yet.
           A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
           Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
