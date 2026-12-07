@@ -109,11 +109,13 @@ class EnvironmentActivity : EdgeToEdgeActivity() {
             val fadeHeight = footer.height + navigation + dp(24)
             // Keep the fixed action backed by the native fade even with short or
             // temporarily incomplete checking content, not just when scrollable.
-            if (!HostGraphicsCompat.safeEffects) scroll.seslForceBottomFadingEdgeClamped(fadeHeight)
-            scroll.invalidate()
             if (scroll.paddingBottom != clearance) {
                 scroll.setPadding(scroll.paddingLeft, scroll.paddingTop, scroll.paddingRight, clearance)
-                if (!HostGraphicsCompat.safeEffects) scroll.seslSetFadingEdgeEnabled(true, dp(24), fadeHeight)
+                if (!HostGraphicsCompat.safeEffects) {
+                    scroll.seslForceBottomFadingEdgeClamped(fadeHeight)
+                    scroll.seslSetFadingEdgeEnabled(true, dp(24), fadeHeight)
+                    scroll.invalidate()
+                }
             }
         }
         if (newLook) {

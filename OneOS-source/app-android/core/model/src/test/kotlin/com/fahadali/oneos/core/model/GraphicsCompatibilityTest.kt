@@ -16,10 +16,13 @@ class GraphicsCompatibilityTest {
         assertFalse(GraphicsCompatibility.needsSafeEffects("SM-S938B", "pa3q", "pa3q", ""))
     }
 
-    @Test fun safeCatalogueUsesClassicWithoutChangingPreference() {
-        assertFalse(GraphicsCompatibility.useDrum(true, true))
-        assertFalse(GraphicsCompatibility.useDrum(false, true))
-        assertFalse(GraphicsCompatibility.useDrum(false, false))
-        assertTrue(GraphicsCompatibility.useDrum(true, false))
+    @Test fun matchesHardwareEvenWhenAllProductIdentifiersAreSpoofed() {
+        assertTrue(GraphicsCompatibility.needsSafeEffects("Pixel", "generic", "generic", "", hardware = "mt6768"))
+        assertTrue(GraphicsCompatibility.needsSafeEffects("Pixel", "generic", "generic", "", board = "MT6769"))
+        assertTrue(GraphicsCompatibility.needsSafeEffects("Pixel", "generic", "generic", "", socModel = "MT6769V/CZ"))
+        assertTrue(GraphicsCompatibility.needsSafeEffects("SM-A065F", "a06", "a06", "", hardware = "mt6768"))
+        assertFalse(GraphicsCompatibility.needsSafeEffects("Pixel", "generic", "generic", "", socModel = "MT67680"))
+        assertFalse(GraphicsCompatibility.needsSafeEffects("Pixel", "generic", "generic", "", hardware = "mt6785"))
+        assertFalse(GraphicsCompatibility.needsSafeEffects("SM-S938B", "pa3q", "pa3q", "", socModel = "SM8750"))
     }
 }

@@ -5,7 +5,6 @@
     <string name="settings_interface_style_title">Interface style</string>
     <string name="settings_interface_style_dialog">Interface style</string>
     <string name="settings_interface_style_summary">%1$s. Screens change the next time they open.</string>
-    <string name="settings_interface_style_safe_summary">%1$s. Galaxy A05 uses the classic catalogue and reduced graphics effects for stability.</string>
     <string-array name="settings_interface_style_entries">
         <item>Classic</item>
         <item>New look</item>

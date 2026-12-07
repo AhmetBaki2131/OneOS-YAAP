@@ -18,18 +18,58 @@ import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.transition.platform.MaterialContainerTransform
 import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import androidx.core.view.OneShotPreDrawListener
 
 /** Native SESL9 Material artwork morphs; navigation and OS jobs retain their normal paths. */
 internal object ArtworkTransitions {
     private const val NAME = "oneos_selected_artwork"
     private const val EXTRA = "oneos.artwork_transition"
     private const val DURATION = 420L
+    private val main = Handler(Looper.getMainLooper())
+    private val pending = WeakHashMap<Activity, Runnable>()
+
+    fun postpone(activity: Activity) {
+        pending.remove(activity)?.let { main.removeCallbacks(it) }
+        activity.postponeEnterTransition()
+        val timeout = Runnable { resume(activity) }
+        pending[activity] = timeout
+        main.postDelayed(timeout, 750L)
+    }
+
+    private fun resume(activity: Activity) {
+        val task = pending.remove(activity) ?: return
+        main.removeCallbacks(task)
+        if (!activity.isFinishing && !activity.isDestroyed) activity.startPostponedEnterTransition()
+    }
+
+    fun resumeAfterLayout(activity: Activity, view: View) {
+        val task = pending[activity] ?: return
+        OneShotPreDrawListener.add(view) {
+            if (pending[activity] === task) resume(activity)
+        }
+    }
 
     private fun shape(activity: Activity) = ShapeAppearanceModel.builder()
         .setAllCornerSizes(28 * activity.resources.displayMetrics.density).build()
 
     fun prepare(activity: Activity) {
-        if (HostGraphicsCompat.safeEffects) return
+        if (HostGraphicsCompat.safeEffects) {
+            // The theme enables native activity/content transitions by default.
+            // Remove only their offscreen composition on the affected renderer.
+            activity.window.apply {
+                enterTransition = null
+                exitTransition = null
+                reenterTransition = null
+                returnTransition = null
+                sharedElementEnterTransition = null
+                sharedElementExitTransition = null
+                sharedElementReenterTransition = null
+                sharedElementReturnTransition = null
+                setSharedElementsUseOverlay(false)
+            }
+            return
+        }
         fun transform(returning: Boolean) = MaterialContainerTransform().apply {
             addTarget(NAME)
             duration = if (returning) 320L else DURATION
@@ -60,24 +100,19 @@ internal object ArtworkTransitions {
         activity.setEnterSharedElementCallback(MaterialContainerTransformSharedElementCallback().apply {
             setShapeProvider { shape(activity) }
         })
-        if (activity.intent.getBooleanExtra(EXTRA, false)) activity.postponeEnterTransition()
+        if (activity.intent.getBooleanExtra(EXTRA, false)) postpone(activity)
     }
 
     fun bindTarget(activity: Activity, artwork: OsArtworkView) {
         if (HostGraphicsCompat.safeEffects || !activity.intent.getBooleanExtra(EXTRA, false)) return
         artwork.transitionName = NAME
-        artwork.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                artwork.viewTreeObserver.removeOnPreDrawListener(this)
-                activity.startPostponedEnterTransition()
-                return true
-            }
-        })
+        resumeAfterLayout(activity, artwork)
     }
 
     fun start(activity: Activity, intent: Intent, artwork: OsArtworkView?, finishSource: Boolean = false) {
-        if (HostGraphicsCompat.safeEffects || artwork == null || !artwork.isLaidOut || !artwork.isShown) {
-            activity.startActivity(intent)
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (HostGraphicsCompat.safeEffects || artwork == null || !artwork.isAttachedToWindow || !artwork.isLaidOut || !artwork.isShown) {
+            activity.startActivity(intent.removeExtra(EXTRA))
             if (finishSource) activity.finish()
             return
         }

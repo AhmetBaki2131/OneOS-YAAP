@@ -10,7 +10,6 @@ import com.fahadali.oneos.core.model.GraphicsCompatibility
 internal object HostGraphicsCompat {
     val safeEffects = GraphicsCompatibility.needsSafeEffects(
         Build.MODEL, Build.DEVICE, Build.PRODUCT, Build.FINGERPRINT,
+        Build.HARDWARE, Build.BOARD, Build.SOC_MODEL,
     )
-
-    fun useDrum(requested: Boolean): Boolean = GraphicsCompatibility.useDrum(requested, safeEffects)
 }

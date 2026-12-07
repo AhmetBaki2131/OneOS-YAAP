@@ -83,15 +83,10 @@ open class SystemsActivity : ToolbarActivity() {
 
     override fun onActivityReenter(resultCode: Int, data: Intent?) {
         super.onActivityReenter(resultCode, data)
-        postponeEnterTransition()
-        val root = findViewById<View>(R.id.fragment_container)
-        root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                root.viewTreeObserver.removeOnPreDrawListener(this)
-                startPostponedEnterTransition()
-                return true
-            }
-        })
+        if (HostGraphicsCompat.safeEffects) return
+        val root = findViewById<View>(R.id.fragment_container) ?: return
+        ArtworkTransitions.postpone(this)
+        ArtworkTransitions.resumeAfterLayout(this, root)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -254,9 +249,10 @@ class SystemsFragment : Fragment() {
         carousel.alpha = 0f
         carousel.translationY = dp(6).toFloat()
         carousel.itemAnimator = null
-        newLook = HostGraphicsCompat.useDrum(com.fahadali.oneos.session.SessionPrefs.newLook(view.context))
+        // Keep the upstream choice of Classic or the 3D catalogue, including on A05.
+        newLook = com.fahadali.oneos.session.SessionPrefs.newLook(view.context)
         if (HostGraphicsCompat.safeEffects) {
-            android.util.Log.i("OneOSRenderer", "A05 safe effects: classic catalogue; hardware acceleration retained")
+            android.util.Log.i("OneOSRenderer", "MediaTek safe effects: original catalogue; hardware acceleration retained")
         }
         if (newLook) {
             // The systems turn on a cylinder; the front card is drawn last and a tap on a side card turns to it.
@@ -357,7 +353,7 @@ class SystemsFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         // Interface style changed in Settings: this screen is made again in the chosen style.
-        if (view != null && HostGraphicsCompat.useDrum(com.fahadali.oneos.session.SessionPrefs.newLook(requireContext())) != newLook) {
+        if (view != null && com.fahadali.oneos.session.SessionPrefs.newLook(requireContext()) != newLook) {
             requireActivity().recreate()
             return
         }
@@ -654,7 +650,8 @@ class SystemsFragment : Fragment() {
                 private var corrections = 0
                 override fun onPreDraw(): Boolean {
                     val manager = carousel.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager ?: return true
-                    if (carousel.width == 0 || carousel.height == 0) return false
+                    // A temporarily hidden carousel must not block the activity's first frame.
+                    if (carousel.width == 0 || carousel.height == 0) return true
                     val card = manager.findViewByPosition(target)
                     // A changing banner/viewport must not keep pre-draw blocked
                     // indefinitely. Reveal the nearest available card after bounded retries.

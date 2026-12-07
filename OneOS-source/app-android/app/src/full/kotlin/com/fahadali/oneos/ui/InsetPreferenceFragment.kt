@@ -28,7 +28,8 @@ abstract class InsetPreferenceFragment : PreferenceFragmentCompat() {
         // Fade into the same opaque surface as the preference container instead.
         val pageColor = android.util.TypedValue()
         requireContext().theme.resolveAttribute(androidx.appcompat.R.attr.roundedCornerColor, pageColor, true)
-        listView.seslSetFadingEdgeColor(pageColor.data)
+        listView.seslSetFadingEdgeEnabled(!HostGraphicsCompat.safeEffects)
+        if (!HostGraphicsCompat.safeEffects) listView.seslSetFadingEdgeColor(pageColor.data)
         // SESL also fills the navigation padding after drawing the fade. Match
         // the page surface so that padding cannot become a separate card strip.
         listView.seslSetFillBottomColor(pageColor.data)
@@ -42,6 +43,7 @@ abstract class InsetPreferenceFragment : PreferenceFragmentCompat() {
         // row to scroll clear of gestures, buttons, and a bottom display cutout.
         // The activity handles IME height; do not add navigation padding twice.
         // Listen on the fragment root, leaving SESL's list fade listener intact.
+        var appliedNavigationPadding = -1
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.navigationBars() or
                 WindowInsetsCompat.Type.displayCutout())
@@ -49,10 +51,13 @@ abstract class InsetPreferenceFragment : PreferenceFragmentCompat() {
             val navigationPadding = (safe.bottom - ime.bottom).coerceAtLeast(0)
             // Preference rows share the list's card-coloured background. Keep
             // it beneath the rows, while exposing the page beneath navigation.
-            listView.background = android.graphics.drawable.InsetDrawable(
-                cardBackground, 0, 0, 0, bottomPadding + navigationPadding)
-            listView.setPadding(leftPadding, topPadding,
-                rightPadding, bottomPadding + navigationPadding)
+            if (appliedNavigationPadding != navigationPadding) {
+                appliedNavigationPadding = navigationPadding
+                listView.background = android.graphics.drawable.InsetDrawable(
+                    cardBackground, 0, 0, 0, bottomPadding + navigationPadding)
+                listView.setPadding(leftPadding, topPadding,
+                    rightPadding, bottomPadding + navigationPadding)
+            }
             insets
         }
         ViewCompat.requestApplyInsets(view)

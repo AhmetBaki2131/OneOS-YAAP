@@ -192,8 +192,18 @@ internal object CylinderCarousel {
             child.scaleX = scale
             child.scaleY = scale
             child.rotationY = turn
-            child.alpha = alpha
-            (child.foreground as? GradientDrawable)?.alpha = (255 * shade).toInt()
+            // Preserve the original perspective and rounded artwork. On the
+            // affected renderer, darken the other cards in place rather than
+            // blending whole translucent view groups into offscreen GPU layers.
+            if (HostGraphicsCompat.safeEffects) {
+                child.alpha = 1f
+                if (alpha <= .01f) child.visibility = View.INVISIBLE
+                shade = 1f - (1f - shade) * alpha
+            } else child.alpha = alpha
+            (child.foreground as? GradientDrawable)?.let {
+                val opacity = (255 * shade).toInt().coerceIn(0, 255)
+                if (it.alpha != opacity) it.alpha = opacity
+            }
             if (allowGpuBlur && rv.isHardwareAccelerated && blurLevels[child] != level) {
                 blurLevels[child] = level
                 val blur = MAX_BLUR_DP * density * level / 4f
