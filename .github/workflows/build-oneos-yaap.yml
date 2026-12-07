@@ -396,13 +396,12 @@ jobs:
 
       - name: Run root script & installd tests
         working-directory: OneOS/app-android
-        continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 20
         env:
           GH_PACKAGES_USER: ${{ github.repository_owner }}
           GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         run: |
-          ./gradlew :core:root:test :core:safety:test --console=plain
+          ./gradlew :core:root:testDebugUnitTest :core:safety:test --console=plain --info
 
       - name: Clean up signing keystore from runner
         if: always()

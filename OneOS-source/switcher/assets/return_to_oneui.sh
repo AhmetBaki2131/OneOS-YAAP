@@ -1,6 +1,12 @@
 #!/system/bin/sh
 # Return to One UI / Safe State Restoration
 
+# A session requiring Enforcing cannot use the legacy restore path below.
+if [ "${ONEOS_REQUIRE_ENFORCING:-0}" = 1 ]; then
+    echo "RETURN REFUSED: SELinux Enforcing recovery is unavailable" >&2
+    exit 2
+fi
+
 # Every unmount here goes through umnt, never Android's own umount (toybox).
 # After unmounting, toybox umount also sends LOOP_CLR_FD to the mount's source
 # device unless given -D. For the stage's binds of One UI's /data APEXes (com.
@@ -211,7 +217,7 @@ if [ -n "$BB" ] && [ -n "$gp" ] && [ ! -L "$DR" ] && rm -rf "$DR" 2>/dev/null &&
     # Screen timeout (0.5.57, A26 Nothing OS/LineageOS: the picker could lower it once, then not change it; two
     # reports had nothing after the taps): the settings history's screen_off_timeout writes (value, package,
     # time) and the power service's timeout state. Only those lines: the full settings dump holds personal values.
-    { gd settings | "$BB" grep -i 'screen_off_timeout\|adaptive_sleep'
+    { gd settings | "$BB" grep -Ei 'screen_off_timeout|adaptive_sleep'
       echo "== power"
       gd power | "$BB" grep -E 'mScreenOffTimeoutSetting|MaximumScreenOffTimeout|mAttentive|mSleepTimeout|Screen off timeout|mUserActivityTimeoutOverride|mIsSettingEnabled|mMaxExtensionMillis|BatterySaverEnabled|Battery Saver is currently'
     } > "$DR/screen_timeout.txt" 2>&1 &

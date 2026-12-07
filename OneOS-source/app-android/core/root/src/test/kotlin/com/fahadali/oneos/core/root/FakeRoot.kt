@@ -204,17 +204,26 @@ class FakeRoot(
         e["ONEOS_TEST_ROOT"] = root.path
         e["PATH"] = listOfNotNull(stubs.path, applets.path.takeIf { shell.appletsFirst }, System.getenv("PATH")).joinToString(":")
         e.putAll(env)
-        val p = pb.start()
-        val writer = Thread {
-            runCatching { p.outputStream.use { it.write(input) } }
-        }.apply { start() }
-        val err = StringBuilder()
-        val errThread = Thread { err.append(p.errorStream.bufferedReader().readText()) }.apply { start() }
-        val out = p.inputStream.bufferedReader().readText()
-        check(p.waitFor(120, TimeUnit.SECONDS)) { "shell did not finish" }
-        writer.join()
-        errThread.join()
-        return Run(p.exitValue(), out, err.toString())
+        val io = Files.createTempDirectory("oneos-shell-io").toFile()
+        try {
+            val stdin = File(io, "stdin").apply { writeBytes(input) }
+            val stdout = File(io, "stdout")
+            val stderr = File(io, "stderr")
+            val p = pb.redirectInput(stdin).redirectOutput(stdout).redirectError(stderr).start()
+            try {
+                check(p.waitFor(120, TimeUnit.SECONDS)) {
+                    "${shell.name} timed out: ${text.take(160)}\n${stderr.readText().takeLast(2000)}"
+                }
+                return Run(p.exitValue(), stdout.readText(), stderr.readText())
+            } finally {
+                if (p.isAlive) {
+                    p.descendants().use { children -> children.forEach { it.destroyForcibly() } }
+                    p.destroyForcibly()
+                }
+            }
+        } finally {
+            io.deleteRecursively()
+        }
     }
 
     /** One UI's data folders of [pkg] as init sees them (what bring-collect reads): real folders, never a link to /. */
