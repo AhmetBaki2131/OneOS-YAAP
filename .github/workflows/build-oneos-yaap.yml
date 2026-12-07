@@ -186,7 +186,7 @@ jobs:
         working-directory: OneOS/app-android
         run: |
           chmod +x gradlew
-          ./gradlew :core:model:test --tests "*AndroidHostMatrixTest" --console=plain
+          ./gradlew :core:model:test --tests "*AndroidHostMatrixTest" --tests "*CatalogGeometryTest" --console=plain
 
       - name: Audit read-only root lists, script safety, and LF line endings
         working-directory: OneOS/app-android

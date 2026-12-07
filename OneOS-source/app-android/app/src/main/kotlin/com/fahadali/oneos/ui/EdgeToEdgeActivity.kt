@@ -10,6 +10,9 @@ import dev.oneuiproject.oneui.utils.applyEdgeToEdge
 
 /** Twidget's SESL9 window and floating-toolbar integration. */
 abstract class EdgeToEdgeActivity : AppCompatActivity() {
+    /** Fixed-size catalogue pages should not float their toolbar into the phone's status bar. */
+    protected open val fixedSafeViewport: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyEdgeToEdge()
@@ -31,7 +34,29 @@ abstract class EdgeToEdgeActivity : AppCompatActivity() {
 
     override fun onContentChanged() {
         super.onContentChanged()
-        findViewById<ViewGroup>(android.R.id.content)?.let(SeslToolbarCompatibility::install)
+        findViewById<ViewGroup>(android.R.id.content)?.let {
+            SeslToolbarCompatibility.install(it, floatingToolbar = !fixedSafeViewport)
+        }
+    }
+
+    /** Non-scrolling catalogues use the actual safe window, not a floating app-bar inset. */
+    protected fun applyFixedViewportInsets(root: View) {
+        val left = root.paddingLeft
+        val top = root.paddingTop
+        val right = root.paddingRight
+        val bottom = root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val safe = insets.getInsetsIgnoringVisibility(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(left + safe.left, top + safe.top, right + safe.right,
+                bottom + maxOf(safe.bottom, ime.bottom))
+            // This fixed page has already reserved the system edges. Avoid counting them
+            // a second time in the nested SESL layout or carousel.
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(root)
     }
 
     /**

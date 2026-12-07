@@ -44,7 +44,8 @@ abstract class ToolbarActivity : EdgeToEdgeActivity() {
         }
         setContentView(layoutRes)
         toolbarLayout = findViewById(R.id.toolbar_layout)
-        if (preferenceInsets) applyPreferenceScreenInsets(toolbarLayout) else {
+        if (fixedSafeViewport) applyFixedViewportInsets(toolbarLayout)
+        else if (preferenceInsets) applyPreferenceScreenInsets(toolbarLayout) else {
             applyEdgeToEdgeInsets(toolbarLayout)
             applyScrollingNavigationInsets(toolbarLayout)
         }

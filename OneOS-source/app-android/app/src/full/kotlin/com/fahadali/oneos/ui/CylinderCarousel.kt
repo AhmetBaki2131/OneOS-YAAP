@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.util.WeakHashMap
+import com.fahadali.oneos.core.model.CatalogGeometry
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -52,6 +53,7 @@ internal object CylinderCarousel {
         var slots = MIN_SLOTS
         /** The drum's radius as a share of the carousel's width: the cards are as wide as fits round it. */
         var radiusShare = 0.68f
+        var compactPhone = false
         val step: Float get() = 360f / slots
         /** The card chosen and grown to fill the carousel (adapter position), or NO_POSITION. */
         var chosen = RecyclerView.NO_POSITION
@@ -123,8 +125,8 @@ internal object CylinderCarousel {
         val location = IntArray(2).also { rv.getLocationInWindow(it) }
         val navigation = rv.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
         val hidden = (location[1] + rv.height - (rv.rootView.height - navigation)).coerceAtLeast(0)
-        val fitTop = margin
-        val fitBottom = rv.height - hidden - margin
+        val fitTop = if (ring.compactPhone) rv.paddingTop + margin else margin
+        val fitBottom = if (ring.compactPhone) rv.height - rv.paddingBottom - margin else rv.height - hidden - margin
         val fitH = (fitBottom - fitTop).coerceAtLeast(1f)
         val fitCentre = (fitTop + fitBottom) / 2f
         val density = rv.resources.displayMetrics.density
@@ -143,7 +145,9 @@ internal object CylinderCarousel {
             // The front card's size on screen: as wide as fits round the drum with a gap to the next card, and low
             // enough to leave room above it for the back of the drum.
             val chord = 2f * sin(Math.toRadians(ring.step / 2.0)).toFloat()
-            val base = minOf(ring.radiusShare * availableW * chord / (1f + GAP) / w, 0.88f * availableH / h)
+            val base = if (ring.compactPhone) {
+                CatalogGeometry.frontScale(availableW, availableH, w, h)
+            } else minOf(ring.radiusShare * availableW * chord / (1f + GAP) / w, 0.88f * availableH / h)
             val front = base * w
             val frontH = base * h
             val degrees = d * ring.step
@@ -159,7 +163,12 @@ internal object CylinderCarousel {
             child.cameraDistance = (viewer / base).toFloat() * 1.4f
             var tx = (radius * sin(theta)).toFloat() * perspective - d * pitch(child)
             // Seen from a little above: the drum's far side rises; the whole drum sits a little low to make room.
-            var ty = frontH * (0.06f - LIFT * back)
+            var ty = if (ring.compactPhone) {
+                // Centre in the measured, padded safe viewport, independently
+                // of the flat layout manager's margins and the system bars.
+                rv.paddingTop + availableH / 2f - (child.top + child.bottom) / 2f +
+                    frontH * (0.03f - LIFT * back)
+            } else frontH * (0.06f - LIFT * back)
             var scale = base * perspective
             // Past the side the card's face turns inward, so the back of the drum shows faces, not mirror images.
             var turn = when {
