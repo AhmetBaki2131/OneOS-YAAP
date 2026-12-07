@@ -323,3 +323,22 @@ dal olarak değiştirir. Standart Composer3 arayüzü için kod korunur.
 Yamanın yalnızca dört baytı değiştirdiği ve başka bir imajı reddettiği
 çevrimdışı doğrulandı. Bu değişiklik A05 composer servisinin mevcut
 olduğunu veya SurfaceFlinger'ın cihazda çalıştığını kanıtlamaz.
+
+### A05 açık vendor referansı ve birleşik çıktı
+
+Açık A05 cihaz ağacının `ed3cdae6` ve vendor ağacının `17615a02`
+revizyonları incelendi. Vendor, AIDL Composer3 `IComposer/default`
+sürüm 3, MediaTek AIDL Audio Core `IModule/default` ve Bluetooth Audio
+`IBluetoothAudioProviderFactory/default` bildiriyor. HONOR ikilisi
+Composer3 V5 istemci kitaplığını kullanıyor. Standart servis adı ortak,
+ancak yöntem sürümü, Binder çağrıları ve gerçek YAAP çalışma zamanı
+ayrıca doğrulanmalı. Bunlar Lineage 24 kaynak referanslarıdır.
+[Cihaz ağacı](https://github.com/samsung-a05m/android_device_samsung_a05m/tree/ed3cdae6f77bbc0b13834cd8fce208a74a2e768f)
+[Vendor composer bildirimi](https://github.com/samsung-a05m/android_vendor_samsung_a05m/blob/17615a0221f0291d7f7ffad908f34df5c9021040/proprietary/vendor/etc/vintf/manifest/manifest_hwcomposer.xml)
+
+`scripts/build-honor-beta3-combined.py`, sabitlenmiş üç imajı ve yamalı
+SurfaceFlinger'ı tek EROFS içinde hazırlar. Donör vendor/ODM içeriğini almaz.
+Başarı halinde tekrar çıkarılan SurfaceFlinger'ın özetini, üç bölümün
+yollarını ve hariç tutulan dosyaları kontrol eder. Çıktı dizini çalışma
+ağacını ve imajı aynı anda barındıracak boş alana sahip olmalıdır.
+Bu ortamda akışlı EROFS derlemesi 4,9 GiB geçici alanı doldurdu.
