@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reconstruct the reviewed class-only deltas and the Android DEX replay tool.
+# Reconstruct the reviewed class-only deltas and package audited, ready-to-bind JARs.
 set -euo pipefail
 export TZ=UTC
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -9,7 +9,7 @@ trap 'rm -rf "$WORK"' EXIT
 OUT=$1
 SDK=$2
 BASES="${3:-}"
-mkdir -p "$WORK/deps" "$WORK/classes" "$WORK/tool" "$WORK/dex"
+mkdir -p "$WORK/deps" "$WORK/classes" "$WORK/tool" "$WORK/ready"
 test ! -e "$OUT"
 get() {
     local sha=$1 path=$2 url=$3
@@ -33,7 +33,6 @@ dep 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7 com/google/
 CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
 javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java"
 javac --release 11 -cp "$CP" -d "$WORK/tool" "$HERE/OneOSA05PolicyReplay.java"
-"$SDK/build-tools/36.0.0/d8" --min-api 35 --output "$WORK/dex" $(find "$WORK/tool" -name '*.class' | sort) "$WORK"/deps/*.jar
 FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
 while read -r set_id typ original base delta patch bucket; do
     case "$bucket" in sets-1|sets-2) ;; *) echo "Unrecognized source bucket"; exit 1 ;; esac
@@ -54,31 +53,48 @@ python3 - "$WORK" <<'ZIP'
 import pathlib,sys,zipfile
 w=pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(w/"tool.jar","w") as z:
-    for f in sorted((w/"dex").glob("classes*.dex"))+sorted((w/"policy").rglob("*.dex")):
-        name=f.name if f.parent.name=="dex" else f.relative_to(w).as_posix()
+    for f in sorted((w/"policy").rglob("*.dex")):
+        name=f.relative_to(w).as_posix()
         e=zipfile.ZipInfo(name,(2009,1,1,0,0,0))
         z.writestr(e,f.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
 ZIP
-"$SDK/build-tools/36.0.0/zipalign" -f 4 "$WORK/tool.jar" "$WORK/aligned.jar"
+
 for set_id in x9u-in-1105-sultra nothing-a pixelos; do
     orig="$WORK/$set_id"
     result="$WORK/result-$set_id"
     mkdir "$result"
-    java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/aligned.jar" "$set_id" "$orig/framework.jar" "$orig/services.jar" "$result"
+    java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/tool.jar" "$set_id" "$orig/framework.jar" "$orig/services.jar" "$result"
     for typ in framework services; do "$SDK/build-tools/36.0.0/zipalign" -c 4 "$result/$typ.jar"; done
     java -Xmx3g -cp "$CP" OriginOsGuardAudit "$orig/framework.jar" "$orig/services.jar" "$result"
-    rm -rf "$result"
+    mkdir "$WORK/ready/$set_id"
+    mv "$result/framework.jar" "$result/services.jar" "$WORK/ready/$set_id/"
+    sha256sum "$orig/framework.jar" | cut -d' ' -f1 > "$WORK/ready/$set_id/stock.sha"
+    sha256sum "$orig/services.jar" | cut -d' ' -f1 > "$WORK/ready/$set_id/guard.sha"
+    (cd "$WORK/ready/$set_id"; sha256sum framework.jar services.jar stock.sha guard.sha > output.sha256)
+    rmdir "$result"
 done
 # Wrong set / service digest must be rejected before any JAR is created.
 mkdir "$WORK/rejected"
-if java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/aligned.jar" pixelos "$WORK/nothing-a/framework.jar" "$WORK/nothing-a/services.jar" "$WORK/rejected"; then
+if java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/tool.jar" pixelos "$WORK/nothing-a/framework.jar" "$WORK/nothing-a/services.jar" "$WORK/rejected"; then
     echo "ERROR: wrong service accepted"; exit 1
 fi
 test -z "$(ls -A "$WORK/rejected")"
-if java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/aligned.jar" pixelos "$WORK/nothing-a/framework.jar" "$WORK/pixelos/services.jar" "$WORK/rejected"; then
+if java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/tool.jar" pixelos "$WORK/nothing-a/framework.jar" "$WORK/pixelos/services.jar" "$WORK/rejected"; then
     echo "ERROR: wrong framework accepted"; exit 1
 fi
 test ! -e "$WORK/rejected/framework.jar" && test ! -e "$WORK/rejected/services.jar"
 mkdir -p "$(dirname "$OUT")"
-cp "$WORK/aligned.jar" "$OUT"
-echo "PASS: signed-stage helper built; all three fixture replays audited; ART device test pending"
+python3 - "$WORK/ready" "$OUT" <<'ZIP'
+import pathlib,sys,zipfile,shutil
+root=pathlib.Path(sys.argv[1])
+with zipfile.ZipFile(sys.argv[2],"x",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+    for f in sorted(root.rglob("*")):
+        if not f.is_file(): continue
+        e=zipfile.ZipInfo(f.relative_to(root).as_posix(),(2009,1,1,0,0,0))
+        e.compress_type=zipfile.ZIP_DEFLATED
+        with f.open("rb") as src,z.open(e,"w") as dest:
+            shutil.copyfileobj(src,dest,1024*1024)
+    if z.testzip() is not None: raise ValueError("corrupt compatibility archive")
+ZIP
+test "$(stat -c %s "$OUT")" -lt 268435456
+echo "PASS: prebuilt signed-stage policy bundle; all three fixture replays audited; phone boot test pending"
