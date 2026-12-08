@@ -44,6 +44,56 @@ HWUI_BLOCK = r'''    # A05's Mali-G52 implements GLES 3.2. The host OneOS app pr
     esac
 '''
 
+# Report aadd77dd5a62bba9: native Mali-G52 / SkiaGL worked, but
+# client composition stalled for up to 1.6 seconds. Also reject donor
+# display/codec format settings: the native gralloc rejected RGBA_1010102
+# with encoder usage, while MediaTek AVC/HEVC components were available.
+# Keep native HWC, GL/Vulkan capabilities, vendor codecs and actual panel mode.
+GPU_COMPAT_BLOCK = r'''    A05_GPU_COMPAT_ACTIVE=0
+    case "${ONEOS_PROFILE:-}" in
+        a05-f|a05-m)
+            if [ "$A05_DONOR_IMAGE" = originos7-pd2609ma ] &&
+               [ "$A05_DONOR_VIVO" = 1 ] &&
+               [ "$A05_HOST_GPU" = mali ]; then
+                # These describe physical hardware, not the guest's UI.
+                # Host values are already excluded from NEW by the importer.
+                # If the host leaves a value absent, use the native default;
+                # never import another panel/codec's advertised capabilities.
+                for key in ro.surface_flinger.has_wide_color_display \
+                           ro.surface_flinger.has_HDR_display \
+                           ro.surface_flinger.default_composition_dataspace \
+                           ro.surface_flinger.default_composition_pixel_format \
+                           ro.surface_flinger.wcg_composition_dataspace \
+                           ro.surface_flinger.wcg_composition_pixel_format \
+                           debug.stagefright.ccodec debug.stagefright.omx_default_rank \
+                           debug.stagefright.omx_default_rank.sw-audio media.settings.xml; do
+                    if drop_new "$key"; then
+                        echo "A05 GPU/media: ignored donor-only hardware setting $key"
+                    fi
+                done
+                if [ "${ONEOS_GUEST_A05_BLUR:-0}" != 1 ]; then
+                    key=ro.surface_flinger.supports_background_blur
+                    drop_new "$key" || true
+                    if grep -qxF "$key" "$HOST"; then
+                        hv=$(getprop "$key")
+                        if [ "$hv" != 0 ] && [ "$hv" != false ]; then
+                            printf '%s=%s\n' "$key" "$hv" >> "$OVR" &&
+                                "$RP" -n "$key" 0 2>/dev/null
+                        fi
+                    else
+                        printf '%s=0\n' "$key" >> "$NEW"
+                    fi
+                fi
+                A05_GPU_COMPAT_ACTIVE=1
+            fi
+            ;;
+    esac
+'''
+GPU_COMPAT_VERIFY = r'''    if [ "$A05_GPU_COMPAT_ACTIVE" = 1 ]; then
+        echo "A05 GPU/media: background blur=$(getprop ro.surface_flinger.supports_background_blur) composition format=$(getprop ro.surface_flinger.default_composition_pixel_format) wide gamut=$(getprop ro.surface_flinger.has_wide_color_display) codec2=$(getprop debug.stagefright.ccodec); host Mali/HWC and MediaTek codecs retained"
+    fi
+'''
+
 # The 0.5.118 A05 report had 33 boot dex2oat invocations with -j8 and
 # CPU PSI above 80%. Bound ART concurrency, not kernel clocks or CPU masks.
 # Keep Android's native profile-guided background job and its idle/charging
@@ -342,9 +392,22 @@ def patch_props(source):
     retry = '    if [ ! -e /sys/class/kgsl/kgsl-3d0/gpu_model ] && [ "${ONEOS_GUEST_RE_RETRY:-0}" != 1 ]; then'
     source = replace_once(source, retry, retry[:-6] + ' &&\n       { [ "$A05_DONOR_SCAN" != 1 ] || [ "$A05_DONOR_RETRY" = 1 ]; }; then')
     anchor = '    echo "guest_props add: batch $(date +%T)"'
-    source = replace_once(source, anchor, HWUI_BLOCK + ART_BLOCK + anchor)
+    # Do not force enable blur before the A05 lightweight policy below.
+    blur = '    if [ "${ONEOS_GUEST_BLUR:-1}" = 1 ]; then'
+    source = replace_once(source, blur, r'''    A05_FORCE_BLUR=1
+    case "${ONEOS_PROFILE:-}" in
+        a05-f|a05-m)
+            if [ "$A05_DONOR_IMAGE" = originos7-pd2609ma ] &&
+               [ "$A05_DONOR_VIVO" = 1 ] && [ "$A05_HOST_GPU" = mali ] &&
+               [ "${ONEOS_GUEST_A05_BLUR:-0}" != 1 ]; then
+                A05_FORCE_BLUR=0
+            fi
+            ;;
+    esac
+    if [ "$A05_FORCE_BLUR" = 1 ] && [ "${ONEOS_GUEST_BLUR:-1}" = 1 ]; then''')
+    source = replace_once(source, anchor, HWUI_BLOCK + GPU_COMPAT_BLOCK + ART_BLOCK + anchor)
     after = '    echo "guest_props add: batch done $(date +%T)"'
-    return replace_once(source, after, after + '\n' + ART_VERIFY + r'''
+    return replace_once(source, after, after + '\n' + GPU_COMPAT_VERIFY + ART_VERIFY + r'''
     if [ "$A05_HWUI_GL_ACTIVE" = 1 ]; then
         if [ "$(getprop debug.hwui.renderer)" = skiagl ] &&
            [ "$(getprop ro.hwui.use_vulkan)" = false ]; then

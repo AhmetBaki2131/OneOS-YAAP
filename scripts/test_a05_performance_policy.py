@@ -73,6 +73,63 @@ resetprop_mock() { echo "$2=$3" >> "$WRITES"; }
             self.assertEqual((tmp / "new").read_text(), "debug.hwui.renderer=skiagl\nro.hwui.use_vulkan=false\n")
             self.assertEqual((tmp / "ovr").read_text(), "")
 
+    def test_gpu_compat_preserves_native_hardware_and_restores_blur(self):
+        fake = r'''
+getprop() { [ "$1" = ro.surface_flinger.supports_background_blur ] && echo 1; }
+drop_new() {
+    awk -v k="$1" 'index($0,k "=")==1 {found=1} END {exit !found}' "$NEW" || return 1
+    awk -v k="$1" 'index($0,k "=")!=1' "$NEW" > "$NEW.tmp"; mv "$NEW.tmp" "$NEW"
+}
+resetprop_mock() { printf '%s=%s\n' "$2" "$3" >> "$WRITES"; }
+'''
+        donor = ("ro.surface_flinger.default_composition_pixel_format=43\n"
+                 "ro.surface_flinger.has_wide_color_display=true\n"
+                 "ro.surface_flinger.wcg_composition_pixel_format=43\n"
+                 "debug.stagefright.ccodec=1\n"
+                 "media.settings.xml=/system/etc/donor_media_profiles.xml\n"
+                 "ro.surface_flinger.supports_background_blur=1\n"
+                 "unrelated.property=preserve\n")
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            for profile, image, gpu, blur, host_blur, expect in [
+                ("a05-f", "originos7-pd2609ma", "mali", "0", True, True),
+                ("a05-m", "originos7-pd2609ma", "mali", "0", False, True),
+                ("a05-f", "originos7-pd2609ma", "mali", "1", True, True),
+                ("a05-f", "originos7-pd2609ma", "unknown", "0", True, False),
+                ("a05-f", "unknown", "mali", "0", True, False),
+                ("s24", "originos7-pd2609ma", "mali", "0", True, False),
+            ]:
+                for name, contents in [("new", donor), ("ovr", ""), ("writes", ""),
+                    ("host", "ro.surface_flinger.supports_background_blur\n" if host_blur else "")]:
+                    (tmp / name).write_text(contents)
+                out = run(fake + p.GPU_COMPAT_BLOCK + '\necho "$A05_GPU_COMPAT_ACTIVE"',
+                          ONEOS_PROFILE=profile, A05_DONOR_IMAGE=image, A05_DONOR_VIVO="1",
+                          A05_HOST_GPU=gpu, ONEOS_GUEST_A05_BLUR=blur,
+                          HOST=str(tmp / "host"), NEW=str(tmp / "new"),
+                          OVR=str(tmp / "ovr"), WRITES=str(tmp / "writes"), RP="resetprop_mock")
+                self.assertEqual(out.splitlines()[-1], str(int(expect)))
+                if expect:
+                    props = dict(x.split("=", 1) for x in (tmp / "new").read_text().splitlines())
+                    expected = {"unrelated.property": "preserve"}
+                    if blur == "1":
+                        expected["ro.surface_flinger.supports_background_blur"] = "1"
+                    elif not host_blur:
+                        expected["ro.surface_flinger.supports_background_blur"] = "0"
+                    self.assertEqual(props, expected)
+                    if host_blur and blur != "1":
+                        self.assertEqual((tmp / "writes").read_text(), "ro.surface_flinger.supports_background_blur=0\n")
+                        self.assertEqual((tmp / "ovr").read_text(), "ro.surface_flinger.supports_background_blur=1\n")
+                    else:
+                        self.assertEqual((tmp / "writes").read_text(), "")
+                        self.assertEqual((tmp / "ovr").read_text(), "")
+                else:
+                    self.assertEqual((tmp / "new").read_text(), donor)
+                    self.assertEqual((tmp / "writes").read_text(), "")
+                    self.assertEqual((tmp / "ovr").read_text(), "")
+        for forbidden in ["debug.sf.disable_hwc", "debug.renderengine.backend", "ro.opengles.version",
+                          "ro.hardware.vulkan", "/sys/", "setenforce"]:
+            self.assertNotIn(forbidden, p.GPU_COMPAT_BLOCK)
+
     def test_art_caps_and_host_restore(self):
         fake = r'''
 getprop() { awk -v k="$1" 'index($0,k "=")==1 {print substr($0,length(k)+2)}' "$VALUES"; }
