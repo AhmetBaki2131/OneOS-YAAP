@@ -11,8 +11,13 @@ public final class OriginOsBatteryAudit {
         return i.getOpcode().name.startsWith("iput") && i instanceof ReferenceInstruction r
             && r.getReference() instanceof FieldReference f && FIELDS.contains(f.getName());
     }
+    static boolean full(Method m) {
+        return m.getDefiningClass().equals("Lcom/android/server/BatteryService;") &&
+            Set.of("update","shutdownIfNoPowerLocked","shutdownIfOverTempLocked","shouldShutdownLocked").contains(m.getName());
+    }
     static boolean match(Method m) {
         if(m.getImplementation()==null) return false;
+        if(full(m)) return true;
         for(var i:m.getImplementation().getInstructions()) {
             if(producer(i)) return true;
             if(i instanceof ReferenceInstruction r && r.getReference() instanceof StringReference s
@@ -42,6 +47,7 @@ public final class OriginOsBatteryAudit {
                             for(int k=Math.max(0,j-12); k<Math.min(code.size(),j+16); k++) wanted.add(k);
                         }
                     }
+                    if(full(m)) for(int k=0;k<code.size();k++) wanted.add(k);
                     for(int k:wanted){
                         var i=code.get(k);
                         String regs="";
