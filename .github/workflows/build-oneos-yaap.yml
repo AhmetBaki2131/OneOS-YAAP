@@ -52,6 +52,13 @@ jobs:
           python3 -m unittest discover -s yaap/scripts -p test_a05_cross_rom_audit.py -v
           python3 yaap/oneos_repo_patches/apply_a05_hardware_policy.py --root "$PWD/OneOS" --check
           python3 yaap/oneos_repo_patches/apply_a05_hardware_policy.py --root "$PWD/OneOS"
+          python3 -m unittest discover -s yaap/scripts -p test_a05_performance_policy.py -v
+          python3 yaap/oneos_repo_patches/apply_a05_performance_policy.py --root "$PWD/OneOS" --check
+          python3 yaap/oneos_repo_patches/apply_a05_performance_policy.py --root "$PWD/OneOS"
+          python3 -m unittest discover -s yaap/scripts -p test_a05_soc_policy.py -v
+          python3 yaap/oneos_repo_patches/apply_a05_soc_policy.py --root "$PWD/OneOS" --check
+          python3 yaap/oneos_repo_patches/apply_a05_soc_policy.py --root "$PWD/OneOS"
+          bash -n OneOS/switcher/assets/guest_props.sh
           bash -n OneOS/switcher/assets/oneos_switch.sh
           bash -n OneOS/switcher/assets/guest_prepare.sh
           bash -n OneOS/switcher/assets/guest_start.sh
