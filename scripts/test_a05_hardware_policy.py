@@ -125,19 +125,21 @@ class HardwarePolicyTest(unittest.TestCase):
             camera = guest / "system/priv-app/Camera"
             ir = guest / "product/app/MiRemote"
             pem = guest / "system/app/PowerEffectManager"
+            pie = guest / "system/app/Libra"
             framework = guest / "system/framework"
-            for folder in (perms, nfc, camera, ir, pem, framework, d / "stage/tmp"):
+            for folder in (perms, nfc, camera, ir, pem, pie, framework, d / "stage/tmp"):
                 folder.mkdir(parents=True)
             for f in (nfc / "NfcNci.apk", camera / "Camera.apk", ir / "MiRemote.apk"):
                 f.write_text("fixture")
             (pem / "PowerEffectManager.apk").write_text("fixture")
+            (pie / "Libra.apk").write_text("fixture")
             (framework / "vivo-services.jar").write_text("fixture")
             (perms / "platform.xml").write_text("<permissions/>")
             bb = d / "bb"
             bb.write_text("""#!/bin/sh
 case "$1" in
 find) shift; exec find "$@" ;;
-unzip) case "$3" in *NfcNci.apk) echo com.android.nfc ;; *MiRemote.apk) echo com.duokan.phone.remotecontroller ;; *PowerEffectManager.apk) echo com.vivo.pem ;; esac ;;
+unzip) case "$3" in *NfcNci.apk) echo com.android.nfc ;; *MiRemote.apk) echo com.duokan.phone.remotecontroller ;; *PowerEffectManager.apk) echo com.vivo.pem ;; *Libra.apk) echo com.vivo.pie ;; esac ;;
 chcon) exit 0 ;;
 mount) if [ "$2" = --bind ]; then cp "$3" "$4"; else echo "hide:$7" >> "$CALLS"; fi ;;
 *) exit 1 ;;
@@ -156,6 +158,7 @@ esac
             self.assertIn("hid standalone unsupported NFC/IR package /system/priv-app/NfcNci", output)
             self.assertIn("hid standalone unsupported NFC/IR package /product/app/MiRemote", output)
             self.assertIn("masked crashing donor PowerEffectManager", output)
+            self.assertIn("masked crashing Libra", output)
             self.assertNotIn("Camera", output)
             self.assertEqual((perms / "platform.xml").read_text(), "<permissions/>")
             self.assertEqual((camera / "Camera.apk").read_text(), "fixture")

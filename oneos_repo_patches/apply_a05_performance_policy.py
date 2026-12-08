@@ -97,6 +97,31 @@ else
 fi
 [ "$gpu_logged" = 1 ] || echo "gpu frequency: no readable hardware counter (not a GPU failure)"'''
 
+# A05: read-only extra precaution. HAL reported status NONE while skin reached
+# 50.6 C in session aece9e14557c8c88. Return normally instead of releasing
+# CPU/GPU caps or overriding thermal status. Do not rely on the diagnostics
+# toggle or on the donor name; verify the guest namespace before Binder access.
+THERMAL_GUARD = r"""if [ "$a05_thermal_guard" = 1 ] && [ -z "$req" ]; then
+    a05_ns=$(cat "$a05_stage/guest_mntns" 2>/dev/null)
+    a05_host_ns=$(readlink /proc/1/ns/mnt 2>/dev/null)
+    a05_p=""
+    if [ -n "$a05_ns" ] && [ -n "$a05_host_ns" ] && [ "$a05_ns" != "$a05_host_ns" ]; then
+        for p in $(pidof system_server); do
+            [ "$(readlink "/proc/$p/ns/mnt" 2>/dev/null)" = "$a05_ns" ] && { a05_p=$p; break; }
+        done
+    fi
+    if [ -n "$a05_p" ]; then
+        a05_skin=$(timeout 4 "$a05_bb" nsenter -t "$a05_p" -m /system/bin/sh /data/oneos_genv.sh /system/bin/dumpsys thermalservice 2>/dev/null |
+            sed -n ' /Current temperatures from HAL/,/^[^[:space:]]/p' |
+            sed -n 's/.*mValue=\([-0-9.]*\), mType=3, mName=[^,]*,.*/\1/p' |
+            sort -nr | head -n 1)
+        if printf '%s\n' "$a05_skin" | awk '/^[0-9]+([.][0-9]+)?$/ { if ($1 >= 48 && $1 <= 100) hot=1 } END { exit !hot }'; then
+            echo "$(date) A05 thermal precaution: skin sensor $a05_skin C; returning to Android"
+            req=thermal:a05-skin
+        fi
+    fi
+fi"""
+
 def embedded_shell(text):
     # Existing diagnostics worker is inside a double-quoted sh -c literal.
     return text.replace("\\", "\\\\").replace('"', '\\"').replace('$', '\\$')
@@ -146,6 +171,21 @@ def patch_switch(source):
 esac
 ''' + anchor)
 
+    # Never run the legacy performance handover worker on A05: it can lift
+    # existing CPU/GPU limits. Native thermal and power HALs stay active.
+    old = 'if [ "${ONEOS_HEAT_CAP:-1}" != 1 ]; then\n    STAGE="$STAGE" BB="$BB"'
+    new = 'if [ "${ONEOS_HEAT_CAP:-1}" != 1 ] && ! case "${ONEOS_PROFILE:-}" in a05-f|a05-m) true ;; *) false ;; esac; then\n    STAGE="$STAGE" BB="$BB"'
+    source = replace_once(source, old, new)
+    # Read-only guest temperature guard inside the existing return watcher.
+    anchor = 'SESSION_MAX="${ONEOS_SESSION_MAX:-0}"'
+    source = replace_once(source, anchor, anchor + r"""
+A05_THERMAL_GUARD=0
+case "${ONEOS_PROFILE:-}" in a05-f|a05-m) A05_THERMAL_GUARD=1 ;; esac
+""")
+    anchor = r"""        t=0; total=0; dead=0; sfgone=0; prev_failed=0; homebase=0; wmbase=0; wmseen=0; sui=0"""
+    source = replace_once(source, anchor, '        a05_thermal_guard=$A05_THERMAL_GUARD; a05_stage=$STAGE; a05_bb=$BB\n' + anchor)
+    anchor = r"""            req=\$(getprop oneos.guest.powerctl)"""
+    source = replace_once(source, anchor, anchor + "\n" + "\n".join("            " + line for line in embedded_shell(THERMAL_GUARD).splitlines()))
     # Keep full diagnostics when requested, but on a small host avoid
     # forcing a heavyweight WindowManager dump every 30 s.
     anchor = '# 0.5.51 (owner: "Disable all logs when we are talking live"): not with Full session logs off.'

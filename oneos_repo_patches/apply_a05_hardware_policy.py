@@ -100,6 +100,23 @@ case "${ONEOS_PROFILE:-}" in
                 fi
             fi
         fi
+        # 0.5.106 A05 report: the recurring com.pemPieProcess is
+        # actually com.vivo.pie in Libra.apk, not PowerEffectManager.
+        # The process is a donor performance monitor; it crashed four times
+        # reading the missing Vivo kernel counters. Mask that exact APK.
+        if [ -f "$ROOTFS/system/framework/vivo-services.jar" ] &&
+           debloat_real_dirs /system/app/Libra; then
+            a05_pie="$ROOTFS/system/app/Libra"
+            a05_pie_apk="$a05_pie/Libra.apk"
+            if [ -f "$a05_pie_apk" ] && [ ! -L "$a05_pie_apk" ] &&
+               [ "$($BB find "$a05_pie" -maxdepth 1 -type f -name '*.apk' | wc -l)" = 1 ] &&
+               $BB unzip -p "$a05_pie_apk" AndroidManifest.xml 2>/dev/null | tr -d '\000' |
+                   grep -aq 'com\.vivo\.pie'; then
+                if $BB mount -t tmpfs -o ro,size=4k,mode=755 tmpfs "$a05_pie"; then
+                    echo "A05 OriginOS: masked crashing Libra (com.vivo.pie, guest only)"
+                fi
+            fi
+        fi
         # OxygenOS's persistent NfcNci is a confirmed donor-HAL crash loop.
         # Apply the same read-only hide on A05 across other donors, but only
         # to standalone NFC/IR packages, never an APEX or a shared folder.
@@ -227,8 +244,10 @@ case "${ONEOS_PROFILE:-}" in
                 # that system_server belongs to this mount namespace each
                 # time before making a Binder package-manager request.
                 guest_ns=$(readlink /proc/self/ns/mnt)
+                echo "[A05 OriginOS] component worker started: namespace $guest_ns"
                 guest_pms() {
-                    [ -n "$guest_ns" ] && [ "$guest_ns" != "$(readlink /proc/1/ns/mnt)" ] || return 1
+                    host_ns=$(readlink /proc/1/ns/mnt 2>/dev/null)
+                    [ -n "$guest_ns" ] && [ -n "$host_ns" ] && [ "$guest_ns" != "$host_ns" ] || return 1
                     for p in $(pidof system_server); do
                         [ "$(readlink /proc/$p/ns/mnt 2>/dev/null)" = "$guest_ns" ] || continue
                         timeout 4 /system/bin/service check package 2>/dev/null | grep -q ": found" && return 0
@@ -238,31 +257,40 @@ case "${ONEOS_PROFILE:-}" in
                 disable_component() {
                     guest_pms || return 1
                     c="$1"
-                    timeout 6 /system/bin/sh /data/oneos_genv.sh /system/bin/pm path "${c%%/*}" 2>/dev/null | grep -q "^package:" || return 1
-                    guest_pms || return 1
-                    r=$(timeout 6 /system/bin/sh /data/oneos_genv.sh /system/bin/pm disable --user 0 "$c" 2>&1)
+                    # The exact component is already known. Avoid a
+                    # separate PMS path request during heavy boot load.
+                    r=$(timeout 15 /system/bin/sh /data/oneos_genv.sh /system/bin/pm disable --user 0 "$c" 2>&1)
                     rc=$?
                     echo "[A05 OriginOS] $c: rc=$rc $r"
-                    [ "$rc" = 0 ]
+                    [ "$rc" = 0 ] && printf "%s" "$r" | grep -qi "disabled"
+                }
+                retry_component() {
+                    tries=0
+                    until disable_component "$1"; do
+                        tries=$((tries + 1))
+                        [ "$tries" -lt 8 ] || { echo "[A05 OriginOS] component not confirmed: $1"; return 1; }
+                        sleep 2
+                    done
                 }
                 n=0
                 until guest_pms; do
-                    n=$((n + 1)); [ "$n" -lt 90 ] || exit 0
+                    n=$((n + 1)); [ "$n" -lt 90 ] || { echo "[A05 OriginOS] guest PMS never verified; no component writes"; exit 0; }
                     sleep 2
                 done
                 # CameraAction uses absent Vivo/GPU-specific classes. Other
                 # camera functions and daemon components remain installed.
-                disable_component com.vivo.daemonService/com.vivo.daemonService.cameraaction.server.CameraActionService
+                retry_component com.vivo.daemonService/com.vivo.daemonService.cameraaction.server.CameraActionService &
                 # This default video wallpaper repeatedly recreates a
                 # failing c2.mtk.hevc.decoder. Preserve the wallpaper APK,
                 # other static/live providers and user files; disable only
                 # the demonstrated failing service, where stock JPGs exist.
                 if [ -d /system/media/wallpaper/PD2609 ] &&
                    "$ONEOS_BB" find /system/media/wallpaper/PD2609 -maxdepth 1 -type f -name "*.jpg" | grep -q .; then
-                    disable_component com.vivo.livewallpaper.box/com.vivo.livewallpaper.box.wallpaper.KeyguardSlide
+                    retry_component com.vivo.livewallpaper.box/com.vivo.livewallpaper.box.wallpaper.KeyguardSlide &
                 else
                     echo "[A05 OriginOS] stock static wallpaper unavailable; video component left alone"
                 fi
+                wait
                 # Diagnostics for the next report (not the wallpaper image).
                 guest_pms && timeout 8 /system/bin/sh /data/oneos_genv.sh /system/bin/dumpsys wallpaper |
                     grep -E "mWallpaperComponent|mNextWallpaperComponent|wallpaperComponent|ImageWallpaper" |

@@ -111,6 +111,33 @@ Cooling devices:
         self.assertIn("HEAT_CAP=0; GUEST_THERMAL_MAP=0", source)
         self.assertIn("native HAL/kernel limits retained", source)
 
+    def test_thermal_guard_returns_only_for_verified_hot_guest(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "guest_mntns").write_text("guest")
+            fake = r"""
+readlink() {
+    case "$1" in /proc/1/ns/mnt) echo host ;; /proc/42/ns/mnt) echo "$NS" ;; esac
+}
+pidof() { echo 42; }
+timeout() { printf '%s\n' "$TEMPS"; }
+"""
+            for ns, skin, enabled, request, expected in [
+                ("guest", "50.608", "1", "", "thermal:a05-skin"),
+                ("guest", "47.9", "1", "", ""),
+                ("host", "50.608", "1", "", ""),
+                ("guest", "50.608", "0", "", ""),
+                ("guest", "50.608", "1", "keys:volume-up+down", "keys:volume-up+down"),
+            ]:
+                temps = ("Current temperatures from HAL:\n"
+                         "    Temperature{mValue=78.0, mType=0, mName=cpu, mStatus=0}\n"
+                         f"    Temperature{{mValue={skin}, mType=3, mName=mtktsAP, mStatus=0}}\n"
+                         "Cooling devices:\n")
+                out=run(fake + p.THERMAL_GUARD + '\nprintf "REQ=%s\n" "$req"\n',
+                    a05_stage=str(tmp), a05_bb="fake", a05_thermal_guard=enabled,
+                    NS=ns, TEMPS=temps, req=request)
+                self.assertEqual(out.splitlines()[-1], "REQ="+expected)
+
     def test_gamewatch_only_when_missing_donor_node_and_correct_apk(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
