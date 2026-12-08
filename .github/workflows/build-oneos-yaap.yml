@@ -354,6 +354,23 @@ jobs:
                   assert hashlib.sha256(apk.read("assets/oneos/files/" + pin)).hexdigest() == pin, f"guard not packed: {name}"
           print("Verified exact Vivo proximity and A05 battery HAL guards are packed in the signed APK")
           PY
+          python3 - "$DEST" <<'PY'
+          import hashlib, io, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              manifest = apk.read("assets/oneos/sets/scripts.sha256").decode()
+              pin = next(line.split()[0] for line in manifest.splitlines() if line.split()[-1:] == ["OneOSA05PolicyReplay.jar"])
+              data = apk.read("assets/oneos/files/" + pin)
+              assert hashlib.sha256(data).hexdigest() == pin
+              with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+                  reader = bundle.read("oneui95-stock-reader.dex")
+                  assert len(reader) < 65536 and reader.startswith(b"dex\n")
+                  assert "oneui95-runner.dex" not in bundle.namelist()
+                  for name in ("framework", "services"):
+                      h, filename = bundle.read(f"ready/oneui95/{name}.sha256").decode().split()
+                      assert filename == f"{name}.jar"
+                      assert hashlib.sha256(bundle.read(f"ready/oneui95/{filename}")).hexdigest() == h
+          print("Verified signed APK carries both prebuilt One UI guards and the small stock reader")
+          PY
           # Verify the merged, packaged activity configuration (not just source).
           APKANALYZER="$(find "$SDK_ROOT/cmdline-tools" -type f -name apkanalyzer -print -quit)"
           test -n "$APKANALYZER"
@@ -417,6 +434,19 @@ jobs:
           gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "OneOS ${ONEOS_VERSION_NAME} OriginOS A05 Beta" --notes "$NOTES"
+
+      - name: Publish One UI A05 beta (not latest)
+        if: github.ref == 'refs/heads/experimental/oneui95-a05-preparation' && (github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release != 'false')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v${ONEOS_VERSION_NAME}-oneui95-a05-beta"
+          REL="$RUNNER_TEMP/originos-release"
+          gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" "$REL/certificate.txt" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "OneOS ${ONEOS_VERSION_NAME} — One UI 9.5 A05 Beta" \
+            --notes "Fix for the A05 One UI 9.5 patch runner getting SIGKILL (exit 137). Both audited guarded JARs are prebuilt on CI. Only a small read-only ext4 reader runs with a 32 MiB heap on the device. Exact host, image, and guard checks remain enabled; live IInstalld table preserved. No ROM launch or installation performed. Real-device validation pending."
 
       - name: Clean up signing keystore from runner
         if: always()

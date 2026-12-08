@@ -31,8 +31,10 @@ done
 cp "$HERE"/OneUi95{Extract,Build,PolicyReplay,AbiCheck}.java "$HERE"/{OneOSExt4Framework,A05RomAbiAudit,OneOSAudit,CameraReplayTest}.java "$WORK/src/"
 CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
 javac -cp "$CP" -d "$WORK/classes" "$WORK/src/"*.java
-javac --release 11 -cp "$CP" -d "$WORK/tool" "$WORK/src/"{OneUi95PolicyReplay,OneOSA05PolicyReplay,OneOSExt4Framework}.java
-"$SDK/build-tools/36.0.0/d8" --min-api 35 --output "$WORK/dex" $(find "$WORK/tool" -name '*.class' | sort) "$WORK"/deps/*.jar
+# Only the small ext4 reader runs on the device. DEX replay stays in CI.
+javac --release 11 -d "$WORK/tool" "$WORK/src/OneOSExt4Framework.java"
+"$SDK/build-tools/36.0.0/d8" --min-api 35 --output "$WORK/dex" $(find "$WORK/tool" -name '*.class' | sort)
+test "$(stat -c %s "$WORK/dex/classes.dex")" -lt 65536
 test "$(find "$WORK/dex" -name 'classes*.dex' | wc -l)" -eq 1
 FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
 while read -r type original base delta patch; do
@@ -85,22 +87,22 @@ for type in framework services; do
     "$SDK/build-tools/36.0.0/zipalign" -c 4 "$WORK/ready/oneui95/$type.jar"
     (cd "$WORK/ready/oneui95"; sha256sum "$type.jar" > "$type.sha256")
 done
-cp "$WORK/dex/classes.dex" "$WORK/oneui95-runner.dex"
+cp "$WORK/dex/classes.dex" "$WORK/oneui95-stock-reader.dex"
 # Preserve alignment of the primary runner by realigning the resulting archive.
 cp "$OUT" "$WORK/combined.jar"
 python3 - "$WORK" <<'PY'
 import pathlib,sys,zipfile
 w=pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(w/"combined.jar", "a", compression=zipfile.ZIP_DEFLATED) as z:
-    files=[w/"oneui95-runner.dex",w/"oneui95/services.base.dex",w/"oneui95/services.patch.dex",w/"ready/oneui95/framework.jar",w/"ready/oneui95/framework.sha256",w/"ready/oneui95/libcamera_client.so",w/"ready/oneui95/libcameracompatbilityinfo.so",w/"ready/oneui95/camera.sha256"]
+    files=[w/"oneui95-stock-reader.dex",w/"ready/oneui95/services.jar",w/"ready/oneui95/services.sha256",w/"ready/oneui95/framework.jar",w/"ready/oneui95/framework.sha256",w/"ready/oneui95/libcamera_client.so",w/"ready/oneui95/libcameracompatbilityinfo.so",w/"ready/oneui95/camera.sha256"]
     for f in files:
         e=zipfile.ZipInfo(f.relative_to(w).as_posix(),(2009,1,1,0,0,0))
         assert e.filename not in z.namelist()
-        z.writestr(e,f.read_bytes(),compress_type=zipfile.ZIP_STORED if f.name=="oneui95-runner.dex" else zipfile.ZIP_DEFLATED)
+        z.writestr(e,f.read_bytes(),compress_type=zipfile.ZIP_STORED if f.name=="oneui95-stock-reader.dex" else zipfile.ZIP_DEFLATED)
     assert z.testzip() is None
 PY
 "$SDK/build-tools/36.0.0/zipalign" -f 4 "$WORK/combined.jar" "$WORK/aligned.jar"
 "$SDK/build-tools/36.0.0/zipalign" -c 4 "$WORK/aligned.jar"
 test "$(stat -c %s "$WORK/aligned.jar")" -lt 268435456
 mv "$WORK/aligned.jar" "$OUT"
-echo "PASS: One UI 9.5 class-only bridge and prebuilt services; framework prebuilt; service class preimage replay preserves YAAP guard; device ART not tested"
+echo "PASS: One UI 9.5 prebuilt framework and runtime-coded guarded services audited; tiny stock reader only on device; device ART not tested"

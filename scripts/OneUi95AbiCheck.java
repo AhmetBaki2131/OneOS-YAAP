@@ -11,6 +11,22 @@ public final class OneUi95AbiCheck {
    for(var e:old.entrySet())if(!Objects.equals(e.getValue(),now.get(e.getKey())))throw new IllegalStateException("Changed existing Binder slot "+e);
    System.out.println("PRESERVED "+type+" : "+old.size()+"; new="+(now.size()-old.size()));
   }
+  // The exact service guard uses the live host table, not baked host-specific slots.
+  final String proxy="Lcom/android/server/pm/OneOSInstalldProxy;", codes="Lcom/android/server/pm/OneOSInstalldCodes;";
+  for (var map:List.of(before,after)) {
+    if(!map.containsKey(proxy)||!map.containsKey(codes))throw new IllegalStateException("One UI 9.5 services not runtime-coded");
+    var dynamic=new HashSet<String>();
+    for(var m:map.get(proxy).getMethods()) {
+      if(m.getImplementation()==null)continue;
+      for(var i:m.getImplementation().getInstructions())
+        if(i instanceof ReferenceInstruction ri && ri.getReference() instanceof MethodReference mr
+            && mr.getDefiningClass().equals(codes) && mr.getName().equals("code"))
+          dynamic.add(m.getName());
+    }
+    if(!dynamic.containsAll(Set.of("createFsveritySetupAuthToken","enableFsverity")))
+      throw new IllegalStateException("Required YAAP fsverity slots are not runtime-coded: "+dynamic);
+    System.out.println("One UI 9.5 runtime IInstalld table verified ("+dynamic.size()+" methods)");
+  }
   var classes=new TreeSet<>(OneOSA05PolicyReplay.FRAMEWORK);classes.addAll(OneUi95PolicyReplay.SERVICE);
   var issues=new TreeSet<String>();
   for(String c:classes){

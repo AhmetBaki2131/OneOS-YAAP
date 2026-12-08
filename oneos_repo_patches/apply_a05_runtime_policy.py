@@ -44,9 +44,12 @@ a05-f|a05-m)
                 [ "$(a05_sha "$STAGE/framework_patched.jar")" = 6e1fd904e961bc3d93b6b7890d20c7ca287dfbec9858de2217104b1dc586fbab ] ||
                     refuse "A05 policy: unreviewed One UI 9.5 framework guard"
                 a05_sv_guard=$(awk '$2=="services_patched.jar" {print $1}' "$STAGE/guards.txt")
-                [ "${#a05_sv_guard}" = 64 ] &&
+                [ "$a05_sv_guard" = 5aa6f0b1ba34db2cffb8f2b6df824ac97d46ec07496eb06c0fd564b89ad94e7a ] &&
                     [ "$(a05_sha "$STAGE/services_patched.jar")" = "$a05_sv_guard" ] ||
-                    refuse "A05 policy: staged service guard mismatch"
+                    refuse "A05 policy: staged service guard mismatch (expected audited runtime-coded One UI 9.5 services)"
+                # Stage preflight has already validated the unchanged raw image identity.
+                [ "$(awk 'NR == 1 {print $2}' "$STAGE/system.raw.id")" = b3056a4613afe4584bb1f9ee40561a98f70e0898ceeafec2b4d156c0a59f6523 ] ||
+                    refuse "A05 policy: unreviewed One UI 9.5 system image"
             fi
             # Stages from an older app cannot run an unlisted helper.
             awk '$2 == "OneOSA05PolicyReplay.jar" { f=1 } END { exit !f }' "$SUMS" ||
@@ -76,7 +79,12 @@ bb=$1; stage=$2; work=$3; set_id=$4
 checkpoint() { printf '%s\n' "$1" > "$work/replay.step"; echo "A05 policy: $1 ($set_id)"; }
 checkpoint extract
 if [ "$set_id" = oneui95 ]; then
-    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" oneui95-runner.dex > "$work/runner.dex"
+    # The large guarded JARs are constructed and audited on CI, not on this host.
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" oneui95-stock-reader.dex > "$work/runner.dex"
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" ready/oneui95/services.jar > "$work/services.jar"
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" ready/oneui95/services.sha256 > "$work/services.sha256"
+    awk 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == "services.jar" { ok=1 } END { exit !ok || NR != 1 }' "$work/services.sha256"
+    (cd "$work" && "$bb" sha256sum -c services.sha256)
     "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" ready/oneui95/framework.jar > "$work/framework.jar"
     "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" ready/oneui95/framework.sha256 > "$work/framework.sha256"
     awk 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == "framework.jar" { ok=1 } END { exit !ok || NR != 1 }' "$work/framework.sha256"
@@ -100,7 +108,14 @@ fi
 checkpoint runtime-start
 [ -x /system/bin/app_process64 ] || exit 3
 if [ "$set_id" = oneui95 ]; then
-    CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx512m -Djava.io.tmpdir="$work" /system/bin OneUi95PolicyReplay "$stage/OneOSA05PolicyReplay.jar" "$stage/system.raw" "$stage/services_patched.jar" "$work" image-prebuilt
+    checkpoint image-read
+    # No dexlib, DEX rewriting or large Java heap here.
+    CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx32m -Djava.io.tmpdir="$work" /system/bin OneOSExt4Framework "$stage/system.raw" "$work/stock-framework.jar"
+    stock=06f7334e2c1e6cfe8ce2c215a4233656be4adace008c0b13b081f1ad519ea95e
+    printf '%s  %s\n' "$stock" "$work/stock-framework.jar" | "$bb" sha256sum -c -
+    printf '%s\n' "$stock" > "$work/stock.sha"
+    rm -f "$work/stock-framework.jar"
+    echo "A05 policy: exact prebuilt services and framework verified; no on-device DEX replay"
 else
     CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx512m -Djava.io.tmpdir="$work" /system/bin OneOSA05PolicyReplay "$stage/OneOSA05PolicyReplay.jar" "$set_id" "$stage/system.raw" "$stage/services_patched.jar" "$work" image-framework-only
 fi
@@ -282,6 +297,7 @@ esac
          '                    "at loop-device" in p || "at image-mount" in p -> "The ROM image could not be read."\n'
          '                    "at stock-framework" in p || "at image-read" in p -> "The original ROM framework could not be read."\n'
          '                    "at extract" in p -> "Extracting the verified patch files failed."\n'
+         '                    "exit 137" in p -> "Android terminated the patch process. Send the report so its memory use can be checked."\n'
          '                    "at runner" in p || "at runtime-start" in p -> "The ROM framework patch could not run."\n'
          '                    "at outputs" in p || "at cleanup" in p -> "The prepared patch could not be verified."\n'
          '                    else -> "The verified patch files could not be prepared."\n'

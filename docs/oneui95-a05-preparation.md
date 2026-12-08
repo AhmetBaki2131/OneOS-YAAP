@@ -7,7 +7,7 @@ adds the image's actual signed LifeGuard APEX; both its boot and service
 classpath fragments were inspected. The module must be staged and mounted,
 not replaced with a fabricated initializer.
 
-The on-device read-only preparation replays the services class delta over the signed, host-remapped services guard instead of substituting the prebuilt service JAR. This preserves the existing YAAP installd/Parcel compatibility work.
+Version 0.5.125 was refused three times at runner, exit 137 (SIGKILL; memory pressure is suspected, not proven). The follow-up prebuilds both framework and services on CI from their pinned guarded inputs, audits all unrelated classes and checks that both fsverity methods dispatch through OneOSInstalldCodes. The existing YAAP host table therefore remains in use. The on-device step requires the exact staged service and image hashes, verifies the bundled JAR digests and uses only a dependency-free 32 MiB heap reader to hash the original framework without mounting or writing the image. Unexpected host-specific guard variants remain rejected, not silently replaced.
 
 ## Offline results
 
@@ -43,6 +43,4 @@ real mounted classpaths and exact live service contracts are not included
 in the provided framework/host-connectivity inputs, so do not invent a
 HAL patch or declare those features tested.
 
-This preparation branch builds an APK artifact only; the normal
-experimental release branch is not changed and the CI release step is
-restricted to that normal branch.
+The preparation branch produces a separate, non-latest experimental beta after the signed APK and offline audits pass. The normal experimental release branch is not changed.

@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
-final class OneOSExt4Framework implements Closeable {
+public final class OneOSExt4Framework implements Closeable {
     private final RandomAccessFile image;
     private final long imageSize, blocks, inodes, blocksPerGroup, inodesPerGroup, firstData;
     private final int blockSize, inodeSize, descSize;
