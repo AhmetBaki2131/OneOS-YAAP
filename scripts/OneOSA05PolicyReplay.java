@@ -135,13 +135,13 @@ public final class OneOSA05PolicyReplay {
         System.out.println("A05 policy: "+original.getName()+" -> "+output.getName()+" "+sha(output));
     }
     public static void main(String[] a)throws Exception{
-        need(a.length==5,"bundle.jar set stock-framework.jar guarded-services.jar new-directory");
+        need(a.length==5 || (a.length==6 && a[5].equals("framework-only")),"bundle.jar set stock-framework.jar guarded-services.jar new-directory [framework-only]");
         String set=a[1];need(SERVICE_PINS.containsKey(set),"unsupported ROM set");
         var fw=new File(a[2]);var sv=new File(a[3]);var out=Path.of(a[4]);
         need(Files.isDirectory(out)&&!Files.isSymbolicLink(out),"output directory is not private");
         need(sha(sv).equals(SERVICE_PINS.get(set)),"guarded service hash mismatch");
         try(var bundle=new ZipFile(a[0])){
-            for(String type:List.of("framework","services")){
+            for(String type:a.length==6?List.of("framework"):List.of("framework","services")){
                 var b=out.resolve(type+".base.dex");var p=out.resolve(type+".patch.dex");
                 copyBundle(bundle,"policy/"+set+"/"+type+".base.dex",b);
                 copyBundle(bundle,"policy/"+set+"/"+type+".patch.dex",p);
