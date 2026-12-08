@@ -1,0 +1,33 @@
+name: OriginOS battery extra producer audit (read only)
+on:
+  push:
+    branches: [ audit/originos-battery-extras ]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download only pinned public service inputs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/battery-audit"
+          cd "$RUNNER_TEMP/battery-audit"
+          base=https://github.com/fahadalijaved/OneOS-files/releases/download/sets-1
+          for entry in "services.jar f1f8eaf66dbfe6702b320612c7157fec6b5da3d5e74d1b5df05b95270827a6ea" "vivo-services.jar da6f0085daff3a9a146d31bee7c0b09db5004c3a0c31861b189b11b93d6cce0e"; do
+            read -r file sha <<<"$entry"
+            curl --fail --location --silent --show-error --retry 2 --max-time 150 "$base/$sha" -o "$file"
+            echo "$sha  $file" | sha256sum -c -
+          done
+      - name: Audit producer of the three Vivo battery broadcast extras
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/battery-audit"
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          lib="$sdk/cmdline-tools/latest/lib/external"
+          mkdir -p "$dir/classes"
+          cp=$(find "$lib" -name '*.jar' | sort | paste -sd:)
+          javac -cp "$cp" -d "$dir/classes" scripts/OriginOsBatteryAudit.java
+          java -Xmx2g -cp "$dir/classes:$cp" OriginOsBatteryAudit "$dir/services.jar" "$dir/vivo-services.jar"
