@@ -467,10 +467,35 @@ object Plain {
                 "One UI ran out of room for settings after several switches. Restart your phone, then switch again.",
                 FixAction.NONE, null,
             )
-            "thermal" in p -> PlainMessage(
+            // A05's temperature/charging preflight does not imply a root module.
+            "a05 thermal precaution:" in p && "fast charging is active" in p -> PlainMessage(
+                "Unplug the charger first",
+                "Fast charging is active. Unplug the charger and let your phone cool down before switching.",
+                FixAction.NONE, null,
+            )
+            "a05 thermal precaution:" in p && "skin sensor unavailable" in p -> PlainMessage(
+                "Temperature could not be checked",
+                "Restart your phone. If its temperature still cannot be checked, send a report before switching.",
+                FixAction.SEND_REPORT, defaultLabel(FixAction.SEND_REPORT),
+            )
+            "a05 thermal precaution:" in p && "skin " in p -> {
+                val temp = Regex("""skin ([0-9]{1,3}(?:\.[0-9]{1,3})?) c""").find(p)?.groupValues?.get(1)
+                PlainMessage(
+                    "Let your phone cool down",
+                    if (temp != null) "The device temperature is $temp °C. Wait until your phone cools down, then try again."
+                    else "Your phone is too warm to switch. Let it cool down, then try again.",
+                    FixAction.NONE, null,
+                )
+            }
+            "thermal hal is not running" in p && "root module that turns thermal control off is on:" in p -> PlainMessage(
                 "Turn off the thermal module first",
                 "A root module that turns off thermal control is on. Turn it off in your root app, restart your phone, then switch again.",
                 FixAction.NONE, null,
+            )
+            "thermal" in p -> PlainMessage(
+                "Temperature safety check failed",
+                "Restart your phone and let it cool. If this message comes back, send a report.",
+                FixAction.SEND_REPORT, defaultLabel(FixAction.SEND_REPORT),
             )
             "restart the phone" in p || "still running" in p -> gate(SwitchGates.ID_STAGE, SwitchGates.R_STAGE_RUNNING)
             "no oneos marker" in p || "prepare first" in p -> gate(SwitchGates.ID_IMAGE, SwitchGates.R_IMAGE_NOTHING)

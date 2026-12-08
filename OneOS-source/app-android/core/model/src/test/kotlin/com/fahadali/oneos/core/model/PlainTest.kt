@@ -218,6 +218,24 @@ class PlainTest {
         assertEquals("Turn off the thermal module first", r(thermal).title)
         assertTrue(r(thermal).line, "Turn it off" in r(thermal).line)
         check(r(thermal), Images.FIND_N6, thermal)
+        // A05 admission safety checks must show the actual cause, not falsely
+        // accuse a root module or imply the protection should be bypassed.
+        val cases = listOf(
+            "A05 thermal precaution: fast charging is active. Unplug and let the phone cool before switching." to "Unplug the charger first",
+            "A05 thermal precaution: skin sensor unavailable. Can't verify that the phone is cool." to "Temperature could not be checked",
+            "A05 thermal precaution: skin 42.563 C. Let the phone cool before switching." to "Let your phone cool down",
+            "Unexpected thermal preflight failure" to "Temperature safety check failed",
+        )
+        for ((refusal, title) in cases) {
+            val m = r("Root refused to switch: $refusal")
+            assertEquals(title, m.title)
+            assertEquals(Level.BLOCK, m.level)
+            assertFalse(m.line, "root module" in m.line)
+            check(m, Images.FIND_N6, refusal)
+        }
+        assertTrue("42.563 °C" in r(cases[2].first).line)
+        assertEquals(FixAction.SEND_REPORT, r(cases[1].first).action)
+        assertEquals(FixAction.NONE, r(cases[0].first).action)
         val mounted = "mounted under the stage (/data/local/tmp/oneos/root ): a session is running or never returned; return to One UI (reboot) first"
         assertEquals("Restart your phone first", r(mounted).title)
         assertEquals(FixAction.NONE, r(mounted).action)
