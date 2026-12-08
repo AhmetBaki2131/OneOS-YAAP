@@ -13,10 +13,12 @@ jobs:
       - name: Reconstruct exact reviewed overlays
         run: |
           set -euo pipefail
-          scripts/replay_originos_a05_bridge.sh "$RUNNER_TEMP/oneos-battery-input" "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          bash scripts/replay_originos_a05_bridge.sh "$RUNNER_TEMP/oneos-battery-input" "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
       - name: Verify battery HAL guard and unchanged native protections
         run: |
           set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           dir="$RUNNER_TEMP/oneos-battery-test"
           mkdir -p "$dir/classes"
