@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A05 guest graphics compatibility and low-overhead, hardware-aware diagnostics."""
 import argparse
+import shlex
 from pathlib import Path
 from a05_donor_profile import DONOR_SCAN, HWUI_SELECTION
 from a05_overlay_policy import patch_prepare as patch_overlay_prepare
@@ -142,7 +143,33 @@ THERMAL_SAMPLE = r"""a05_guest_skin() {
 }
 """
 
-THERMAL_WORKER = THERMAL_FUNCTIONS + THERMAL_SAMPLE + r"""
+# Read the actual host battery; never substitute missing values, change a
+# cutoff, or intercept a real shutdown. Raw sysfs units are intentional:
+# vendor drivers may differ, so the report preserves the original values.
+BATTERY_READ = r"""a05_battery_read() (
+    a05_battery_fields=''
+    for a05_node in capacity voltage_now current_now temp status health present capacity_level charge_counter; do
+        a05_path="/sys/class/power_supply/battery/$a05_node"
+        a05_val=''
+        if [ -r "$a05_path" ] && IFS= read -r a05_val < "$a05_path" 2>/dev/null && [ -n "$a05_val" ]; then
+            a05_battery_fields="$a05_battery_fields $a05_node=$a05_val"
+        else
+            a05_battery_fields="$a05_battery_fields $a05_node=unavailable"
+        fi
+    done
+    printf '%s A05 battery sysfs (%s):%s\n' "$(date '+%F %T')" "$1" "$a05_battery_fields"
+)
+"""
+
+# Bound the whole snapshot, not each node. A delayed vendor sysfs read must
+# never hold up the thermal watcher or the shutdown handover indefinitely.
+BATTERY_SNAPSHOT = (
+    'a05_battery_snapshot() {\n    timeout 2 sh -c ' +
+    shlex.quote(BATTERY_READ + '\na05_battery_read "$1"') +
+    ' battery "$1" || printf "%s A05 battery sysfs (%s): read timed out or failed\\n" "$(date +%T)" "$1"\n}\n'
+)
+
+THERMAL_WORKER = THERMAL_FUNCTIONS + THERMAL_SAMPLE + BATTERY_SNAPSHOT + r"""
 a05_stage=$1; a05_bb=$2; a05_takeover=$3; a05_sample_dir=$4
 echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null
 a05_ns=$(cat "$a05_stage/guest_mntns" 2>/dev/null)
@@ -170,6 +197,7 @@ while a05_session_live; do
             mv "$a05_sample_dir/hot.tmp" "$a05_sample_dir/hot"
         exit 0
     fi
+    a05_battery_snapshot session >> "$a05_stage/auto_return.log"
     sleep 10
 done
 """
@@ -249,6 +277,20 @@ case "${ONEOS_PROFILE:-}" in
         ;;
 esac
 """ + anchor)
+    # Snapshot before Android services are stopped. Use the same published
+    # last-session log even when optional full session logging is disabled.
+    anchor = 'echo "preflight: switch start $(date +%T)"'
+    source = replace_once(source, anchor, BATTERY_SNAPSHOT + r"""
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        a05_battery_snapshot host-before-switch >> "$STAGE/auto_return.log"
+        a05_host_battery=$(timeout 2 /system/bin/dumpsys -t 1 battery 2>/dev/null |
+            sed -n -E 's/^ *([A-Za-z]+ powered: (true|false)|present: (true|false)|(status|health|level|scale|voltage|temperature|Charge counter|charge counter|capacity level): [-0-9]+)$/\1/p' |
+            head -n 20 | tr '\n' ' ')
+        printf 'A05 Android battery service before switch: %s\n' "${a05_host_battery:-no answer}" >> "$STAGE/auto_return.log"
+        ;;
+esac
+""" + anchor)
     anchor = 'if [ "$RETURN_MAX" -gt 0 ]; then'
     source = replace_once(source, anchor, r"""
 A05_THERMAL_DIR=""
@@ -270,7 +312,27 @@ case "${ONEOS_PROFILE:-}" in
 esac
 """ + anchor)
     anchor = r"""        t=0; total=0; dead=0; sfgone=0; prev_failed=0; homebase=0; wmbase=0; wmseen=0; sui=0"""
-    source = replace_once(source, anchor, '        a05_sample_dir=$A05_THERMAL_DIR\n' + anchor)
+    source = replace_once(source, anchor,
+        embedded_shell(BATTERY_SNAPSHOT) + '        a05_sample_dir=$A05_THERMAL_DIR\n' +
+        '        a05_battery_profile=${ONEOS_PROFILE:-none}\n' + anchor)
+    anchor = r"""                    shutdown*)
+                        lit=0"""
+    source = replace_once(source, anchor, r"""                    shutdown*)
+                        case \"\$a05_battery_profile\" in
+                            a05-f|a05-m) a05_battery_snapshot shutdown-request ;;
+                        esac
+                        lit=0""")
+    # Expand the existing filtered dump, not a second Binder call. Include
+    # absent/critical health evidence, charger state, and charge counter.
+    source = replace_once(source,
+        r"([A-Za-z]+ powered: true|(status|health|level|voltage|temperature): [-0-9]+)" + r"\$/\1/p' | head -n 12 |",
+        r"([A-Za-z]+ powered: (true|false)|present: (true|false)|(status|health|level|scale|voltage|temperature|Charge counter|charge counter|capacity level): [-0-9]+)" + r"\$/\1/p' | head -n 20 |")
+    # Capture battery-specific reasons already present in existing logcat reads.
+    anchor = "                WHO='ShutdownThread|ShutdownActivity|GlobalActions|RescueParty|PowerManagerService.*([Rr]eboot|[Ss]hutdown|goToSleep)|[Ss]hut ?down|[Pp]ower ?[Oo]ff|[Oo]verheat|[Hh]igh ?[Tt]emp|[Ll]ow ?[Bb]att'"
+    source = replace_once(source, anchor, anchor + r"""
+                case \"\$a05_battery_profile\" in
+                    a05-f|a05-m) WHO=\"\$WHO|[Bb]attery.*([Cc]ritical|[Vv]oltage|[Ss]hut.?down)|[Cc]apacity[Ll]evel|mChgShutVbat\" ;;
+                esac""")
     anchor = r"""            while [ \$i -lt 10 ] && [ -z \"\$(getprop oneos.guest.powerctl)\" ]; do"""
     source = replace_once(source, anchor, anchor + r"""
                 [ -n \"\$a05_sample_dir\" ] && [ -f \"\$a05_sample_dir/hot\" ] && break""")

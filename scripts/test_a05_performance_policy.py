@@ -128,7 +128,7 @@ Cooling devices:
                 "readlink": """case "$1" in /proc/1/ns/mnt) echo host ;; /proc/42/ns/mnt) echo "$NS" ;; esac""",
                 "stat": """case "$4" in /proc/1/root/) echo 100 ;; /proc/42/root/) echo "$DEV" ;; esac""",
                 "pidof": "echo 42",
-                "timeout": """echo called >> "$CALLS"; printf '%s\n' "$TEMPS" """,
+                "timeout": """if [ "$1" = 2 ]; then shift; exec "$@"; fi; echo called >> "$CALLS"; printf '%s\n' "$TEMPS" """,
                 "sleep": """touch "$STAGE_FOR_TEST/data/oneos_rec_stop" """,
             }.items():
                 f = mock / name
@@ -165,6 +165,32 @@ Cooling devices:
                         CALLS=str(tmp / "calls"), PATH=str(mock) + ":" + os.environ["PATH"])
                     self.assertEqual((mark / "hot").read_text().strip() if (mark / "hot").exists() else "", expect)
                     self.assertEqual((tmp / "calls").exists(), calls)
+
+    def test_battery_snapshot_is_read_only_and_namespace_shell_safe(self):
+        with tempfile.TemporaryDirectory() as d:
+            battery = Path(d) / "sys/class/power_supply/battery"
+            battery.mkdir(parents=True)
+            original = {"capacity": "30", "voltage_now": "3671000",
+                        "current_now": "-886400", "temp": "350",
+                        "status": "Discharging", "health": "Good", "present": "1"}
+            for node, val in original.items():
+                (battery / node).write_text(val + "\n")
+            block = p.BATTERY_SNAPSHOT.replace("/sys/", d + "/sys/")
+            for reason in ("host-before-switch", "session", "shutdown-request"):
+                command = block + '\na05_battery_snapshot "' + reason + '"'
+                out = run('sh -c "' + p.embedded_shell(command) + '"')
+                self.assertIn("A05 battery sysfs (" + reason + "):", out)
+                for node, val in original.items():
+                    self.assertIn(node + "=" + val, out)
+                    self.assertEqual((battery / node).read_text(), val + "\n")
+                self.assertIn("capacity_level=unavailable", out)
+                self.assertIn("charge_counter=unavailable", out)
+            # A missing kernel node is not silently converted to 0 or 100.
+            (battery / "capacity").unlink()
+            self.assertIn("capacity=unavailable", run(block + "\na05_battery_snapshot session"))
+            # Failed reads do not invoke any change to power or battery state.
+            self.assertIn("read timed out or failed",
+                          run('timeout() { return 124; }\n' + block + '\na05_battery_snapshot session'))
 
     def test_thermal_request_preserves_manual_return(self):
         with tempfile.TemporaryDirectory() as d:
