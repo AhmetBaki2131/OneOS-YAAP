@@ -164,6 +164,20 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH" \
             bash yaap/scripts/replay_originos_a05_bridge.sh "$RUNNER_TEMP/originos-candidate" "$SDK_ROOT"
+          # Check the real reconstructed guest services DEX, not only shell fixtures.
+          python3 - "$RUNNER_TEMP/originos-candidate/services.jar" <<'PY'
+          import sys, zipfile
+          required = {b"component-override", b"getComponentsEnabledStates", b"configurePackageComponents"}
+          with zipfile.ZipFile(sys.argv[1]) as jar:
+              found = set()
+              for name in jar.namelist():
+                  if name.startswith("classes") and name.endswith(".dex"):
+                      dex = jar.read(name)
+                      found |= {marker for marker in required if marker in dex}
+          if found != required:
+              raise SystemExit("OriginOS preboot component support not verified: " + repr(required - found))
+          print("OriginOS guest SystemConfig / package-scan markers verified in signed candidate DEX")
+          PY
           python3 yaap/scripts/prepare_originos_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/originos-candidate" --public-replay --check
           python3 yaap/scripts/prepare_originos_a05_experiment.py --root "$PWD/OneOS" --candidate-dir "$RUNNER_TEMP/originos-candidate" --public-replay
           bash -n OneOS/switcher/assets/guest_prepare.sh
@@ -365,6 +379,8 @@ jobs:
           A05F/M multi-ROM hardware policy: guest-only NFC/IR, biometric, UWB/eSIM, optional sensor and fold/AOD exclusions. Host accelerometer, light, proximity, Wi-Fi, LTE and normal graphics retained. Donor-specific Vivo services and Qualcomm rendering extras disabled; no package uninstall. Also avoids added 5G/dual-NR features, unused Essential Key, UDFPS ring/helpers, AOSP doze overlay and the optional Dolby bridge; preserves Nothing Glyph retry-loop workaround and genuine host face capability. Guest ABI fingerprints and crash capture fallback improve diagnostics. Offline policy tests passed; device boots not yet verified.
           OriginOS transition crash fix: preserve both start/finish transition paths when VivoSensorImpl is not yet available; notify the sensor normally when present. Offline class and resource audit passed; no live boot verification yet.
           A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
+
+          OriginOS PD2609 A05: apply CameraActionService and KeyguardSlide component overrides in guest SystemConfig before package scanning, with exact image and APK manifest guards; static wallpapers retained. Runtime fallback verifies actual guest PackageManager PID. No host package or GPU change; real boot still needs verification.
 
           OriginOS PD2609 follow-up: the recorded com.pemPieProcess crash belongs to Libra (com.vivo.pie), now masked by exact guest APK check. Camera and video wallpaper service operations retry with guest namespace validation and log success/failure. A05 automatically requests normal Android return when a verified guest HAL skin sensor reaches 48 C; native limits remain active and no clock boost or thermal status override is applied.
 

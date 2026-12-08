@@ -139,6 +139,37 @@ case "${ONEOS_PROFILE:-}" in
                 done
             done
         done
+        # Apply the confirmed OriginOS PD2609 component policy during
+        # package scanning, not after persistent apps have already crashed.
+        # SystemConfig's component-override is consumed by ScanPackageUtils
+        # before those services can start; no modified APK or signature.
+        a05_camera=0; a05_video=0
+        a05_exact_manifest() {
+            debloat_real_dirs "$1" || return 1
+            a05_manifest_apk="$ROOTFS$1/$2"
+            [ -f "$a05_manifest_apk" ] && [ ! -L "$a05_manifest_apk" ] || return 1
+            a05_manifest=$($BB unzip -p "$a05_manifest_apk" AndroidManifest.xml 2>/dev/null | tr -d '\000')
+            # AXML can use a relative or an absolute component name.
+            printf '%s' "$a05_manifest" | grep -aqF "$3" || return 1
+            printf '%s' "$a05_manifest" | grep -aqF "$4"
+        }
+        if [ -f "$ROOTFS/system/framework/vivo-services.jar" ] &&
+           [ -f "$STAGE/.oneos_stage" ] && [ ! -L "$STAGE/.oneos_stage" ] &&
+           grep -Eq '^  "image": "originos7-pd2609ma",$' "$STAGE/.oneos_stage"; then
+            if a05_exact_manifest /system/app/VivoDaemonService VivoDaemonService.apk com.vivo.daemonService .cameraaction.server.CameraActionService; then
+                a05_camera=1
+            else
+                echo "!!! A05 OriginOS: CameraAction manifest not verified; preboot override skipped"
+            fi
+            if a05_exact_manifest /system/app/LiveWallpaperBox LiveWallpaperBox.apk com.vivo.livewallpaper.box .wallpaper.KeyguardSlide &&
+               debloat_real_dirs /system/media/wallpaper/PD2609 &&
+               "$BB" find "$ROOTFS/system/media/wallpaper/PD2609" -maxdepth 1 -type f -name '*.jpg' | grep -q .; then
+                a05_video=1
+            else
+                echo "!!! A05 OriginOS: KeyguardSlide manifest or static wallpaper not verified; preboot override skipped"
+            fi
+            unset a05_manifest
+        fi
         A05_PERM="$ROOTFS/system/etc/permissions"
         A05_XML=oneos-a05-unavailable.xml
         if [ -n "${ONEOS_A05_ABSENT_FEATURES:-}" ] &&
@@ -155,6 +186,16 @@ case "${ONEOS_PROFILE:-}" in
                                 printf '    <unavailable-feature name="%s" />\n' "$a05_feature" ;;
                         esac
                     done
+                    if [ "$a05_camera" = 1 ]; then
+                        printf '%s\n' '    <component-override package="com.vivo.daemonService">' \
+                            '        <component class="com.vivo.daemonService.cameraaction.server.CameraActionService" enabled="false" />' \
+                            '    </component-override>'
+                    fi
+                    if [ "$a05_video" = 1 ]; then
+                        printf '%s\n' '    <component-override package="com.vivo.livewallpaper.box">' \
+                            '        <component class="com.vivo.livewallpaper.box.wallpaper.KeyguardSlide" enabled="false" />' \
+                            '    </component-override>'
+                    fi
                     printf '%s\n' '</permissions>'
                 } > "$A05_WORK/$A05_XML"
                 if chmod 644 "$A05_WORK/$A05_XML" &&
@@ -163,6 +204,9 @@ case "${ONEOS_PROFILE:-}" in
                    $BB mount --bind "$A05_WORK/$A05_XML" "$A05_PERM/$A05_XML" &&
                    cmp -s "$A05_WORK/$A05_XML" "$A05_PERM/$A05_XML"; then
                     echo "A05 hardware: unavailable-feature XML mounted in the guest only"
+                    if [ "$a05_camera$a05_video" != 00 ]; then
+                        echo "A05 OriginOS: preboot component XML verified (camera=$a05_camera video=$a05_video)"
+                    fi
                 else
                     echo "!!! A05 hardware: unable to mount feature exclusions; check mount diagnostics"
                 fi
@@ -237,7 +281,9 @@ esac
 ORIGINOS_START = r"""# A05 OriginOS: bound the optional donor crash loops after guest PMS appears.
 case "${ONEOS_PROFILE:-}" in
     a05-f|a05-m)
-        if [ -f /system/framework/vivo-services.jar ]; then
+        if [ -f /system/framework/vivo-services.jar ] &&
+           [ -f /system/etc/permissions/oneos-a05-unavailable.xml ] &&
+           grep -q "<component-override" /system/etc/permissions/oneos-a05-unavailable.xml; then
             export ONEOS_BB="$BB"
             "$BB" sh -c '
                 # The host can begin returning while a worker waits. Check
@@ -248,11 +294,11 @@ case "${ONEOS_PROFILE:-}" in
                 guest_pms() {
                     host_ns=$(readlink /proc/1/ns/mnt 2>/dev/null)
                     [ -n "$guest_ns" ] && [ -n "$host_ns" ] && [ "$guest_ns" != "$host_ns" ] || return 1
-                    for p in $(pidof system_server); do
-                        [ "$(readlink /proc/$p/ns/mnt 2>/dev/null)" = "$guest_ns" ] || continue
-                        timeout 4 /system/bin/service check package 2>/dev/null | grep -q ": found" && return 0
-                    done
-                    return 1
+                    # Verify the service owner itself, not just any system_server.
+                    p=$(timeout 4 /system/bin/sh /data/oneos_genv.sh /system/bin/dumpsys --pid package 2>/dev/null)
+                    case "$p" in ""|*[!0-9]*) return 1 ;; esac
+                    [ "$(readlink /proc/$p/ns/mnt 2>/dev/null)" = "$guest_ns" ] &&
+                    [ "$(cat /proc/$p/comm 2>/dev/null)" = system_server ]
                 }
                 disable_component() {
                     guest_pms || return 1
@@ -279,12 +325,14 @@ case "${ONEOS_PROFILE:-}" in
                 done
                 # CameraAction uses absent Vivo/GPU-specific classes. Other
                 # camera functions and daemon components remain installed.
-                retry_component com.vivo.daemonService/com.vivo.daemonService.cameraaction.server.CameraActionService &
+                grep -qF "com.vivo.daemonService.cameraaction.server.CameraActionService" /system/etc/permissions/oneos-a05-unavailable.xml &&
+                    retry_component com.vivo.daemonService/com.vivo.daemonService.cameraaction.server.CameraActionService &
                 # This default video wallpaper repeatedly recreates a
                 # failing c2.mtk.hevc.decoder. Preserve the wallpaper APK,
                 # other static/live providers and user files; disable only
                 # the demonstrated failing service, where stock JPGs exist.
-                if [ -d /system/media/wallpaper/PD2609 ] &&
+                if grep -qF "com.vivo.livewallpaper.box.wallpaper.KeyguardSlide" /system/etc/permissions/oneos-a05-unavailable.xml &&
+                   [ -d /system/media/wallpaper/PD2609 ] &&
                    "$ONEOS_BB" find /system/media/wallpaper/PD2609 -maxdepth 1 -type f -name "*.jpg" | grep -q .; then
                     retry_component com.vivo.livewallpaper.box/com.vivo.livewallpaper.box.wallpaper.KeyguardSlide &
                 else

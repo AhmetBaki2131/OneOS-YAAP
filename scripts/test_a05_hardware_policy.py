@@ -117,6 +117,13 @@ class HardwarePolicyTest(unittest.TestCase):
         self.assertNotIn("ONEOS_GUEST_FORM", knobs)
 
     def test_feature_xml_and_package_hiding(self):
+        self.check_feature_xml("a05-m", "originos7-pd2609ma", True)
+        self.check_feature_xml("a05-f", "originos7-pd2609ma", False)
+        self.check_feature_xml("a05-f", "originos7-pd2609ma", True, manifest_ok=False)
+        self.check_feature_xml("a05-f", "hyperos-lhasa", True)
+        self.check_feature_xml("f8u", "originos7-pd2609ma", True)
+
+    def check_feature_xml(self, profile, image, static_wallpaper, manifest_ok=True):
         with tempfile.TemporaryDirectory() as raw:
             d = Path(raw)
             guest = d / "guest"
@@ -126,40 +133,61 @@ class HardwarePolicyTest(unittest.TestCase):
             ir = guest / "product/app/MiRemote"
             pem = guest / "system/app/PowerEffectManager"
             pie = guest / "system/app/Libra"
+            daemon = guest / "system/app/VivoDaemonService"
+            video = guest / "system/app/LiveWallpaperBox"
+            wallpapers = guest / "system/media/wallpaper/PD2609"
             framework = guest / "system/framework"
-            for folder in (perms, nfc, camera, ir, pem, pie, framework, d / "stage/tmp"):
+            for folder in (perms, nfc, camera, ir, pem, pie, daemon, video, wallpapers, framework, d / "stage/tmp"):
                 folder.mkdir(parents=True)
             for f in (nfc / "NfcNci.apk", camera / "Camera.apk", ir / "MiRemote.apk"):
                 f.write_text("fixture")
             (pem / "PowerEffectManager.apk").write_text("fixture")
             (pie / "Libra.apk").write_text("fixture")
             (framework / "vivo-services.jar").write_text("fixture")
+            (daemon / "VivoDaemonService.apk").write_text("fixture")
+            (video / "LiveWallpaperBox.apk").write_text("fixture")
+            if static_wallpaper:
+                (wallpapers / "stock.jpg").write_text("fixture")
+            (d / "stage/.oneos_stage").write_text(f'{{\n  "image": "{image}",\n  "set": "test"\n}}')
             (perms / "platform.xml").write_text("<permissions/>")
             bb = d / "bb"
             bb.write_text("""#!/bin/sh
 case "$1" in
 find) shift; exec find "$@" ;;
-unzip) case "$3" in *NfcNci.apk) echo com.android.nfc ;; *MiRemote.apk) echo com.duokan.phone.remotecontroller ;; *PowerEffectManager.apk) echo com.vivo.pem ;; *Libra.apk) echo com.vivo.pie ;; esac ;;
+unzip) case "$3" in *NfcNci.apk) echo com.android.nfc ;; *MiRemote.apk) echo com.duokan.phone.remotecontroller ;; *PowerEffectManager.apk) echo com.vivo.pem ;; *Libra.apk) echo com.vivo.pie ;; *VivoDaemonService.apk) [ "$MANIFEST_OK" = 1 ] && echo "com.vivo.daemonService .cameraaction.server.CameraActionService" ;; *LiveWallpaperBox.apk) [ "$MANIFEST_OK" = 1 ] && echo "com.vivo.livewallpaper.box .wallpaper.KeyguardSlide" ;; esac ;;
 chcon) exit 0 ;;
 mount) if [ "$2" = --bind ]; then cp "$3" "$4"; else echo "hide:$7" >> "$CALLS"; fi ;;
 *) exit 1 ;;
 esac
 """)
             bb.chmod(0o755)
-            env = dict(os.environ, ONEOS_PROFILE="a05-m", ROOTFS=str(guest), STAGE=str(d / "stage"),
-                       BB=str(bb), CALLS=str(d / "calls"),
+            env = dict(os.environ, ONEOS_PROFILE=profile, ROOTFS=str(guest), STAGE=str(d / "stage"),
+                       BB=str(bb), CALLS=str(d / "calls"), MANIFEST_OK=str(int(manifest_ok)),
                        ONEOS_A05_ABSENT_FEATURES=" ".join(sorted(BASE)) + " android.hardware.bad<xml")
             fake_farm = 'farm_dir() { touch "$1/$3"; }\n'
             output = subprocess.run(["sh", "-c", REAL_DIRS + "\n" + fake_farm + MASK],
                                     env=env, text=True, capture_output=True, check=True).stdout
+            if profile == "f8u":
+                self.assertFalse((perms / "oneos-a05-unavailable.xml").exists())
+                self.assertEqual(output, "")
+                return
             xml = ET.parse(perms / "oneos-a05-unavailable.xml")
-            self.assertEqual({item.get("name") for item in xml.getroot()}, BASE)
-            self.assertTrue(all(item.tag == "unavailable-feature" for item in xml.getroot()))
+            self.assertEqual({item.get("name") for item in xml.findall("unavailable-feature")}, BASE)
+            overrides = {item.get("package"): item.find("component").attrib for item in xml.findall("component-override")}
+            expected = {}
+            if image == "originos7-pd2609ma" and manifest_ok:
+                expected["com.vivo.daemonService"] = {"class": "com.vivo.daemonService.cameraaction.server.CameraActionService", "enabled": "false"}
+                if static_wallpaper:
+                    expected["com.vivo.livewallpaper.box"] = {"class": "com.vivo.livewallpaper.box.wallpaper.KeyguardSlide", "enabled": "false"}
+                self.assertIn("preboot component XML verified", output)
+            self.assertEqual(overrides, expected)
+            self.assertTrue((daemon / "VivoDaemonService.apk").exists())
+            self.assertTrue((video / "LiveWallpaperBox.apk").exists())
             self.assertIn("hid standalone unsupported NFC/IR package /system/priv-app/NfcNci", output)
             self.assertIn("hid standalone unsupported NFC/IR package /product/app/MiRemote", output)
             self.assertIn("masked crashing donor PowerEffectManager", output)
             self.assertIn("masked crashing Libra", output)
-            self.assertNotIn("Camera", output)
+            self.assertNotIn("hid standalone unsupported NFC/IR package /system/priv-app/Camera", output)
             self.assertEqual((perms / "platform.xml").read_text(), "<permissions/>")
             self.assertEqual((camera / "Camera.apk").read_text(), "fixture")
 
@@ -184,16 +212,18 @@ esac
             image = Path(d) / "stock"
             image.mkdir()
             (image / "default.jpg").write_text("fixture")
-            worker = worker.replace("/system/media/wallpaper/PD2609", str(image)).replace(
+            config = Path(d) / "policy.xml"
+            config.write_text("com.vivo.daemonService.cameraaction.server.CameraActionService\ncom.vivo.livewallpaper.box.wallpaper.KeyguardSlide")
+            worker = worker.replace("/system/etc/permissions/oneos-a05-unavailable.xml", str(config)).replace("/system/media/wallpaper/PD2609", str(image)).replace(
                 '[ "$n" -lt 90 ]', '[ "$n" -lt 2 ]').replace('sleep 2', ':')
             fake = r"""
 readlink() {
   case "$1" in /proc/self/ns/mnt) echo guest ;; /proc/1/ns/mnt) echo host ;; /proc/42/ns/mnt) echo "$SERVER_NS" ;; esac
 }
-pidof() { echo 42; }
+cat() { case "$1" in /proc/42/comm) echo system_server ;; *) command cat "$@" ;; esac; }
 timeout() {
   case "$*" in
-    *"service check package"*) echo "Service package: found" ;;
+    *"dumpsys --pid package"*) echo "${SERVICE_PID:-42}" ;;
     *"pm path"*) echo "package:/fixture.apk" ;;
     *"pm disable --user 0"*) echo "DISABLED ${!#}" ;;
     *"dumpsys wallpaper"*) echo "mWallpaperComponent=ImageWallpaper" ;;
@@ -204,12 +234,12 @@ timeout() {
             bb = Path(d) / "bb"
             bb.write_text('#!/bin/sh\nexec "$@"\n')
             bb.chmod(0o755)
-            for ns in ("guest", "host"):
+            for ns, pid in (("guest", "42"), ("host", "42"), ("guest", "99"), ("guest", "not-a-pid")):
                 result = subprocess.run(["bash", "-c", fake + worker], text=True,
-                    env=dict(os.environ, SERVER_NS=ns, ONEOS_BB=str(bb)),
+                    env=dict(os.environ, SERVER_NS=ns, SERVICE_PID=pid, ONEOS_BB=str(bb)),
                     capture_output=True, check=True).stdout
-                self.assertEqual(result.count("DISABLED"), 2 if ns == "guest" else 0)
-                if ns == "guest":
+                self.assertEqual(result.count("DISABLED"), 2 if ns == "guest" and pid == "42" else 0)
+                if ns == "guest" and pid == "42":
                     self.assertIn("CameraActionService", result)
                     self.assertIn("KeyguardSlide", result)
                     self.assertNotIn("com.android.systemui", result)
