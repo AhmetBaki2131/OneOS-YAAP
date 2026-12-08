@@ -59,13 +59,14 @@ def patched_switch(s: str) -> str:
 if grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneos_stage" 2>/dev/null ||
    grep -Fq '@GFW@  framework_patched.jar' "$STAGE/guards.txt" 2>/dev/null ||
    grep -Fq '@GSV@  services_patched.jar' "$STAGE/guards.txt" 2>/dev/null; then
-    [ "$APP" = 1 ] && [ "${ONEOS_PROFILE:-}" = a05-f ] &&
+    case "${ONEOS_PROFILE:-}" in a05-f|a05-m) ;; *) refuse "A05 policy: OriginOS requires an A05F/M profile" ;; esac
+    [ "$APP" = 1 ] &&
         [ "$(getprop ro.build.version.sdk)" = 37 ] &&
         case "$(getprop ro.build.version.oneui)" in ''|0) true ;; *) false ;; esac &&
-        grep -Eq '"profile"[[:space:]]*:[[:space:]]*"a05-f"' "$STAGE/.oneos_stage" &&
+        grep -Eq '"profile"[[:space:]]*:[[:space:]]*"'${ONEOS_PROFILE}'"' "$STAGE/.oneos_stage" &&
         grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneos_stage" &&
         grep -Eq '"set"[[:space:]]*:[[:space:]]*"originos"' "$STAGE/.oneos_stage" ||
-        refuse "A05 policy: OriginOS needs the reviewed A05-F Android 17 host and exact signed stage"
+        refuse "A05 policy: OriginOS needs a reviewed A05F/M Android 17 host and exact signed stage"
     origin_policy_check() {
         [ -f "$1" ] && [ ! -L "$1" ] || refuse "A05 policy: OriginOS missing $1"
         origin_observed=$("$BB" sha256sum "$1" 2>/dev/null | cut -d' ' -f1)
@@ -104,9 +105,10 @@ if grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneo
         [ -f "$1" ] && [ ! -L "$1" ] &&
         [ "$($BB sha256sum "$1" | cut -d' ' -f1)" = "$2" ]
     }
-    if [ "${ONEOS_APP:-0}" != 1 ] || [ "${ONEOS_PROFILE:-}" != a05-f ] ||
+    case "${ONEOS_PROFILE:-}" in a05-f|a05-m) ;; *) echo "ERROR: OriginOS A05 profile mismatch"; exit 3 ;; esac
+    if [ "${ONEOS_APP:-0}" != 1 ] ||
        [ "$CAM_OUI" != 0 ] || [ "$(getprop ro.build.version.sdk)" != 37 ] ||
-       ! grep -Eq '"profile"[[:space:]]*:[[:space:]]*"a05-f"' "$STAGE/.oneos_stage" ||
+       ! grep -Eq '"profile"[[:space:]]*:[[:space:]]*"'${ONEOS_PROFILE}'"' "$STAGE/.oneos_stage" ||
        ! grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneos_stage" ||
        ! oneos_policy_hash /system/framework/framework.jar @HOST_F@ ||
        ! oneos_policy_hash /system/framework/services.jar @HOST_S@ ||
@@ -161,7 +163,7 @@ def patched_gradle(s: str) -> str:
 def patched_app(s: str) -> str:
     old = '        val files = channel?.files?.associate { it.name to it.sha256 } ?: base\n'
     new = old + '''        if (set.id == "originos") {
-            if (profile != "a05-f") throw Broken("Experimental OriginOS network-policy test is for A05-F / Infinity-X only")
+            if (profile !in setOf("a05-f", "a05-m")) throw Broken("Experimental OriginOS network-policy test is for A05F/M with the verified Infinity-X ABI only")
             if (files != base) throw Broken("Experimental OriginOS test does not accept channel changes")
         }
 '''

@@ -162,7 +162,7 @@ def transform(root):
          '            "a05 policy:" in p -> PlainMessage("A05 compatibility patch failed",\n'
          '                "Android is still running. " + when {\n'
          '                    "host abi differs" in p -> "This Android build needs a different patch."\n'
-         '                    "originos needs the reviewed" in p -> "This OriginOS patch needs the reviewed A05-F Android build."\n' 
+         '                    "originos needs a reviewed" in p -> "This OriginOS patch needs the exact reviewed A05F/M Android build."\n' 
          '                    "at namespace" in p -> "The private preparation environment could not start."\n'
          '                    "at loop-device" in p || "at image-mount" in p -> "The ROM image could not be read."\n'
          '                    "at stock-framework" in p || "at image-read" in p -> "The original ROM framework could not be read."\n'

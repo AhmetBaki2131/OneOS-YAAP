@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "oneos_repo_patches"))
 import apply_a05_performance_policy as p
 import apply_a05_hardware_policy as h
+import a05_overlay_policy as overlay
+import a05_frame_hook_policy as frame
 
 def run(script, **env):
     return subprocess.run(["sh", "-c", script], text=True, capture_output=True,
@@ -173,6 +175,127 @@ Cooling devices:
                 out = run('sh -c "' + p.embedded_shell(p.THERMAL_REQUEST + '\nprintf "REQ=%s\n" "$req"') + '"',
                           req=request, a05_sample_dir=d)
                 self.assertEqual(out.splitlines()[-1], "REQ=" + expected)
+
+    def test_frame_hooks_only_when_native_driver_and_exact_host_library(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            host = tmp / "host"
+            donor = tmp / "guest/lib64"
+            donor.mkdir(parents=True)
+            (host / "vendor/lib64/egl").mkdir(parents=True)
+            (host / "vendor/lib64/egl/libGLES_mali.so").touch()
+            (host / "proc").mkdir()
+            ged = host / "proc/ged"
+            ged.touch()
+            hook = donor / "libged_kpi.so"
+            hhook = host / "vendor/lib64/libged_kpi.so"
+            hook.write_bytes(b"native candidate")
+            block = frame.FRAME_HOOK_CHECK
+            for name in ("/system_ext/", "/system/", "/vendor/", "/odm/", "/sys/", "/proc/"):
+                block = block.replace(name, str(host)+name)
+            fake = 'bb() { "$@"; }\n'
+            for profile, compatible, driver, expected in [
+                ("a05-f",True,True,True), ("a05-m",True,True,True),
+                ("a05-f",False,True,False), ("a05-f",True,False,False),
+                ("s24",True,True,False),
+            ]:
+                hhook.write_bytes(b"native candidate" if compatible else b"foreign candidate")
+                if driver: ged.touch()
+                else: ged.unlink(missing_ok=True)
+                out=run(fake+block+'\nif a05_frame_hook_native "$HOOK" libged_kpi.so; then echo KEEP; fi',
+                    BB="bb", HOOK=str(hook), ONEOS_PROFILE=profile)
+                self.assertEqual("KEEP" in out, expected, out)
+
+    def test_originos_palette_repair_keeps_valid_and_user_overlays(self):
+        import xml.etree.ElementTree as ET
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "data/system").mkdir(parents=True)
+            cache = tmp / "data/resource-cache"
+            cache.mkdir()
+            (tmp / "tmp").mkdir(mode=0o700)
+            fw = tmp / "rootfs/system/framework"
+            fw.mkdir(parents=True)
+            (fw / "vivo-services.jar").touch()
+            db = tmp / "data/system/overlays.xml"
+            (tmp / ".oneos_stage").write_text('{"schema":"test",\n "image": "originos7-pd2609ma",\n}')
+            def row(name, code, **changes):
+                attrs = dict(packageName="com.android.systemui", overlayName=name,
+                             userId="0", targetPackageName="android", fabricated="true",
+                             isStatic="false", baseCodePath="/data/resource-cache/com.android.systemui-" + name + "-" + code + ".frro")
+                attrs.update(changes)
+                return "    <item " + " ".join(f'{k}="{v}"' for k,v in attrs.items()) + " />\n"
+            xml = ('<?xml version="1.0" encoding="utf-8"?>\n<overlays version="4">\n'
+                   + row("neutral", "old")
+                   + row("dynamic", "old")
+                   + row("accent", "valid")
+                   + row("neutral", "otheruser", userId="10")
+                   + row("neutral", "otherpkg", packageName="other.pkg")
+                   + row("neutral", "static", isStatic="true")
+                   + row("neutral", "real", fabricated="false")
+                   + row("vivo", "valid")
+                   + '</overlays>\n')
+            # Both files of a valid palette survive; dynamic's FRRO alone
+            # also survives but its missing idmap registration is rebuilt.
+            for name in ["com.android.systemui-accent-valid.frro", "data@resource-cache@com.android.systemui-accent-valid.frro@idmap",
+                         "com.android.systemui-dynamic-old.frro"]:
+                (cache / name).write_bytes(b"content")
+            mock = tmp / "mock"
+            mock.mkdir()
+            converters = """#!/usr/bin/env python3
+import sys, pathlib, xml.etree.ElementTree as ET
+src, dst = map(pathlib.Path, sys.argv[1:])
+data = src.read_bytes()
+if pathlib.Path(sys.argv[0]).name == 'abx2xml':
+    assert data.startswith(b'ABX\\0')
+    data = data[4:]
+    ET.fromstring(data)
+else:
+    ET.fromstring(data)
+    data = b'ABX\\0' + data
+dst.write_bytes(data)
+"""
+            for name in ["xml2abx", "abx2xml"]:
+                f = mock / name
+                f.write_text(converters)
+                f.chmod(0o755)
+            bb = mock / "bb"
+            bb.write_text('#!/bin/sh\nexec "$@"\n')
+            bb.chmod(0o755)
+            stat = mock / "stat"
+            stat.write_text('#!/bin/sh\nif [ "$2" = "%u:%a" ]; then echo 0:700; else exec /usr/bin/stat "$@"; fi\n')
+            stat.chmod(0o755)
+            env = dict(STAGE=str(tmp), ROOTFS=str(tmp / "rootfs"), BB=str(bb), PATH=str(mock)+":"+os.environ["PATH"])
+            for profile, format, blocked in [("a05-f","xml",False), ("a05-m","abx",False), ("s24","xml",True)]:
+                with self.subTest(profile=profile, format=format):
+                    payload = (b"ABX\0" if format=="abx" else b"") + xml.encode()
+                    db.write_bytes(payload)
+                    out = run(overlay.OVERLAY_REPAIR, ONEOS_PROFILE=profile, **env)
+                    if blocked:
+                        self.assertEqual(db.read_bytes(), payload)
+                        continue
+                    self.assertIn("removed 2 stale",out)
+                    actual = db.read_bytes()
+                    if format=="abx":
+                        self.assertTrue(actual.startswith(b"ABX\0"))
+                        actual=actual[4:]
+                    rows = ET.fromstring(actual).findall("item")
+                    self.assertEqual(len(rows),6)
+                    self.assertNotIn(b'dynamic-old',actual)
+                    self.assertIn(b'accent-valid',actual)
+                    self.assertIn(b'otheruser',actual)
+                    self.assertEqual((cache/"com.android.systemui-dynamic-old.frro").read_bytes(),b"content")
+                    self.assertTrue(any(b.read_bytes()==payload for b in (tmp/"tmp").glob("a05-palette.*/original")))
+            # An unfinished AtomicFile transaction or unrecognised schema
+            # must never change a single byte.
+            for bad, backup in [(xml,True), (xml.replace('version="4"','version="5"'),False)]:
+                db.write_text(bad)
+                bkp = db.with_suffix(".xml.bak")
+                if backup:
+                    bkp.touch()
+                run(overlay.OVERLAY_REPAIR, ONEOS_PROFILE="a05-f", **env)
+                self.assertEqual(db.read_text(),bad)
+                bkp.unlink(missing_ok=True)
 
     def test_gamewatch_only_when_missing_donor_node_and_correct_apk(self):
         with tempfile.TemporaryDirectory() as d:

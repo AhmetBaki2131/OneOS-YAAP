@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 from a05_donor_profile import DONOR_SCAN, HWUI_SELECTION
+from a05_overlay_policy import patch_prepare as patch_overlay_prepare
+from a05_frame_hook_policy import patch_prepare as patch_frame_hooks
 
 def replace_once(source, old, new):
     if source.count(old) != 1 or new in source:
@@ -183,7 +185,7 @@ def embedded_shell(text):
 
 def patch_prepare(source):
     anchor = "# Nothing of the guest on One UI's own partitions (host_part_mounts, top)."
-    return replace_once(source, anchor, GAMEWATCH_BLOCK + anchor)
+    return patch_frame_hooks(patch_overlay_prepare(replace_once(source, anchor, GAMEWATCH_BLOCK + anchor)))
 
 def patch_props(source):
     initial = '    echo "guest_props add: host set $(date +%T)"'
