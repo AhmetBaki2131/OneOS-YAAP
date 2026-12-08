@@ -22,6 +22,7 @@ class PerformanceTest(unittest.TestCase):
             ("oneos_switch.sh", p.patch_switch, h.patch_switch),
             ("guest_prepare.sh", p.patch_prepare, h.patch_prepare),
             ("guest_props.sh", p.patch_props, lambda x: x),
+            ("return_to_oneui.sh", p.patch_return, lambda x: x),
         ]:
             patched = f(prior((base / name).read_text()))
             subprocess.run(["bash", "-n"], input=patched, text=True, check=True)
@@ -97,7 +98,6 @@ resetprop_mock() { echo "$2=$3" >> "$WRITES"; }
 
     def test_thermal_sampler_is_type_aware_not_cpu_temp(self):
         source = p.patch_switch((ROOT / "OneOS-source/switcher/assets/oneos_switch.sh").read_text())
-        line = [s for s in source.splitlines() if "mType=3, mName=" in s][0].strip()
         temps = """Current temperatures from HAL:
     Temperature{mValue=64.600006, mType=0, mName=mtktscpu, mStatus=0}
     Temperature{mValue=42.373, mType=3, mName=mtktsAP, mStatus=0}
@@ -105,38 +105,74 @@ resetprop_mock() { echo "$2=$3" >> "$WRITES"; }
 Cooling devices:
     Temperature{mValue=90, mType=3, mName=ignored,mStatus=0}
 """
-        shell = "printf '%s' \"$TEMP\" | sed -n '/^Current temperatures from HAL/,/^[^[:space:]]/p' | " + line.rstrip(")")
-        self.assertEqual(run(shell, TEMP=temps).strip(), "44.08")
+        self.assertEqual(run(p.THERMAL_FUNCTIONS + '\nprintf "%s" "$TEMP" | a05_hal_skin', TEMP=temps).strip(), "44.08")
         # A05 keeps real thermal controller rather than rewriting its clocks.
         self.assertIn("HEAT_CAP=0; GUEST_THERMAL_MAP=0", source)
         self.assertIn("native HAL/kernel limits retained", source)
 
-    def test_thermal_guard_returns_only_for_verified_hot_guest(self):
+    def test_thermal_worker_verified_session_and_actual_nested_shell(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             (tmp / "guest_mntns").write_text("guest")
-            fake = r"""
-readlink() {
-    case "$1" in /proc/1/ns/mnt) echo host ;; /proc/42/ns/mnt) echo "$NS" ;; esac
-}
-pidof() { echo 42; }
-timeout() { printf '%s\n' "$TEMPS"; }
-"""
-            for ns, skin, enabled, request, expected in [
-                ("guest", "50.608", "1", "", "thermal:a05-skin"),
-                ("guest", "47.9", "1", "", ""),
-                ("host", "50.608", "1", "", ""),
-                ("guest", "50.608", "0", "", ""),
-                ("guest", "50.608", "1", "keys:volume-up+down", "keys:volume-up+down"),
+            (tmp / "guest_rootdev").write_text("200")
+            (tmp / "data").mkdir()
+            (tmp / "tmp").mkdir()
+            mark = tmp / "tmp/monitor"
+            mark.mkdir()
+            # Use real subprocesses to exercise the escaped worker as deployed.
+            mock = tmp / "bin"
+            mock.mkdir()
+            for name, content in {
+                "readlink": """case "$1" in /proc/1/ns/mnt) echo host ;; /proc/42/ns/mnt) echo "$NS" ;; esac""",
+                "stat": """case "$4" in /proc/1/root/) echo 100 ;; /proc/42/root/) echo "$DEV" ;; esac""",
+                "pidof": "echo 42",
+                "timeout": """echo called >> "$CALLS"; printf '%s\n' "$TEMPS" """,
+                "sleep": """touch "$STAGE_FOR_TEST/data/oneos_rec_stop" """,
+            }.items():
+                f = mock / name
+                f.write_text("#!/bin/sh\n" + content + "\n")
+                f.chmod(0o755)
+            # Tests must never touch real sysfs or cgroups.
+            worker = p.THERMAL_WORKER.replace("/sys/", str(tmp) + "/sys/")
+            zone = tmp / "sys/class/thermal/thermal_zone0"
+            zone.mkdir(parents=True)
+            (zone / "type").write_text("mtktscpu\n")
+            (zone / "temp").write_text("95000\n")
+            for ns, dev, skin, fresh, kernel, expect, calls in [
+                ("guest", "200", "49.852", True, "", "49.852 HAL", True),
+                ("child", "200", "50.608", True, "", "50.608 HAL", True),
+                ("child", "100", "50.608", True, "", "", False),
+                ("host", "200", "50.608", True, "", "", False),
+                ("guest", "200", "47.9", True, "", "", True),
+                ("guest", "200", "NaN", True, "", "", True),
+                ("guest", "200", "50.608", False, "", "", False),
+                ("guest", "200", "42.0", True, "49852", "49.852 kernel", False),
             ]:
-                temps = ("Current temperatures from HAL:\n"
-                         "    Temperature{mValue=78.0, mType=0, mName=cpu, mStatus=0}\n"
-                         f"    Temperature{{mValue={skin}, mType=3, mName=mtktsAP, mStatus=0}}\n"
-                         "Cooling devices:\n")
-                out=run(fake + p.THERMAL_GUARD + '\nprintf "REQ=%s\n" "$req"\n',
-                    a05_stage=str(tmp), a05_bb="fake", a05_thermal_guard=enabled,
-                    NS=ns, TEMPS=temps, req=request)
-                self.assertEqual(out.splitlines()[-1], "REQ="+expected)
+                with self.subTest(ns=ns, skin=skin, fresh=fresh, kernel=kernel):
+                    for f in (mark / "hot", tmp / "data/oneos_rec_stop", tmp / "calls"):
+                        f.unlink(missing_ok=True)
+                    (tmp / "tmp/a05_thermal_session").write_text(str(mark) if fresh else "different-session")
+                    (zone / "type").write_text("mtktsAP\n" if kernel else "mtktscpu\n")
+                    (zone / "temp").write_text(kernel or "95000")
+                    temps = ("Current temperatures from HAL:\n"
+                             "    Temperature{mValue=78.0, mType=0, mName=cpu, mStatus=0}\n"
+                             f"    Temperature{{mValue={skin}, mType=3, mName=mtktsAP, mStatus=0}}\n"
+                             "Cooling devices:\n")
+                    shell = 'sh -c "' + p.embedded_shell(worker) + '" thermal "$STAGE_FOR_TEST" bb 42 "$MARK"'
+                    run(shell, NS=ns, DEV=dev, TEMPS=temps, STAGE_FOR_TEST=str(tmp), MARK=str(mark),
+                        CALLS=str(tmp / "calls"), PATH=str(mock) + ":" + os.environ["PATH"])
+                    self.assertEqual((mark / "hot").read_text().strip() if (mark / "hot").exists() else "", expect)
+                    self.assertEqual((tmp / "calls").exists(), calls)
+
+    def test_thermal_request_preserves_manual_return(self):
+        with tempfile.TemporaryDirectory() as d:
+            mark = Path(d)
+            (mark / "hot").write_text("49.852 HAL")
+            for request, expected in [("", "thermal:a05-skin"), ("keys:volume-up+down", "keys:volume-up+down"),
+                                      ("shutdown", "shutdown"), ("ksud:soft-reboot", "thermal:a05-skin")]:
+                out = run('sh -c "' + p.embedded_shell(p.THERMAL_REQUEST + '\nprintf "REQ=%s\n" "$req"') + '"',
+                          req=request, a05_sample_dir=d)
+                self.assertEqual(out.splitlines()[-1], "REQ=" + expected)
 
     def test_gamewatch_only_when_missing_donor_node_and_correct_apk(self):
         with tempfile.TemporaryDirectory() as d:

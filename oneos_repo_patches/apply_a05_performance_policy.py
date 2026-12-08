@@ -97,29 +97,84 @@ else
 fi
 [ "$gpu_logged" = 1 ] || echo "gpu frequency: no readable hardware counter (not a GPU failure)"'''
 
-# A05: read-only extra precaution. HAL reported status NONE while skin reached
-# 50.6 C in session aece9e14557c8c88. Return normally instead of releasing
-# CPU/GPU caps or overriding thermal status. Do not rely on the diagnostics
-# toggle or on the donor name; verify the guest namespace before Binder access.
-THERMAL_GUARD = r"""if [ "$a05_thermal_guard" = 1 ] && [ -z "$req" ]; then
-    a05_ns=$(cat "$a05_stage/guest_mntns" 2>/dev/null)
-    a05_host_ns=$(readlink /proc/1/ns/mnt 2>/dev/null)
+# Only read real SKIN (type 3) observations. The report showed HAL
+# status NONE at 49.852 C. A return request must not depend on log settings,
+# system_server having the parent mount namespace, or a fast Binder reply.
+THERMAL_FUNCTIONS = r"""a05_hal_skin() {
+    sed -n '/^[[:space:]]*Current temperatures from HAL/,/^[^[:space:]]/p' |
+        sed -n 's/.*mValue=\([-0-9.]*\), mType=3, mName=[^,]*,.*/\1/p' |
+        awk '/^[0-9]+([.][0-9]+)?$/ && $1 <= 100 {if (!seen || $1>max) max=$1; seen=1} END {if (seen) print max}'
+}
+a05_hot() {
+    printf '%s\n' "$1" | awk '/^[0-9]+([.][0-9]+)?$/ && $1 >= 48 && $1 <= 100 {hot=1} END {exit !hot}'
+}
+a05_kernel_skin() {
+    # MediaTek A05 HAL identified mtktsAP as SKIN. Only use the exact
+    # matching Linux thermal-zone type, if present, in millidegrees C.
+    for a05_z in /sys/class/thermal/thermal_zone*; do
+        [ -r "$a05_z/type" ] && [ -r "$a05_z/temp" ] || continue
+        [ "$(cat "$a05_z/type" 2>/dev/null)" = mtktsAP ] || continue
+        cat "$a05_z/temp" 2>/dev/null
+    done | awk '/^[0-9]+$/ && $1 <= 100000 {if (!seen || $1>max) max=$1; seen=1} END {if (seen) printf "%.3f\n",max/1000}'
+}
+"""
+
+THERMAL_SAMPLE = r"""a05_guest_skin() {
     a05_p=""
-    if [ -n "$a05_ns" ] && [ -n "$a05_host_ns" ] && [ "$a05_ns" != "$a05_host_ns" ]; then
-        for p in $(pidof system_server); do
-            [ "$(readlink "/proc/$p/ns/mnt" 2>/dev/null)" = "$a05_ns" ] && { a05_p=$p; break; }
-        done
-    fi
-    if [ -n "$a05_p" ]; then
-        a05_skin=$(timeout 4 "$a05_bb" nsenter -t "$a05_p" -m /system/bin/sh /data/oneos_genv.sh /system/bin/dumpsys thermalservice 2>/dev/null |
-            sed -n ' /Current temperatures from HAL/,/^[^[:space:]]/p' |
-            sed -n 's/.*mValue=\([-0-9.]*\), mType=3, mName=[^,]*,.*/\1/p' |
-            sort -nr | head -n 1)
-        if printf '%s\n' "$a05_skin" | awk '/^[0-9]+([.][0-9]+)?$/ { if ($1 >= 48 && $1 <= 100) hot=1 } END { exit !hot }'; then
-            echo "$(date) A05 thermal precaution: skin sensor $a05_skin C; returning to Android"
-            req=thermal:a05-skin
+    # Takeover's recorded namespace is the strongest match. Some zygote
+    # children have their own mount namespace; require the distinct guest
+    # root device as well as a non-host namespace in that case.
+    for a05_candidate in "$a05_takeover" $(pidof surfaceflinger 2>/dev/null) $(pidof system_server 2>/dev/null); do
+        case "$a05_candidate" in ''|*[!0-9]*) continue ;; esac
+        a05_candidate_ns=$(readlink "/proc/$a05_candidate/ns/mnt" 2>/dev/null)
+        [ -n "$a05_candidate_ns" ] && [ "$a05_candidate_ns" != "$a05_host_ns" ] || continue
+        if [ "$a05_candidate_ns" = "$a05_ns" ] ||
+           { [ -n "$a05_rootdev" ] && [ -n "$a05_hostdev" ] && [ "$a05_rootdev" != "$a05_hostdev" ] &&
+             [ "$(stat -L -c %d "/proc/$a05_candidate/root/" 2>/dev/null)" = "$a05_rootdev" ]; }; then
+            a05_p=$a05_candidate
+            break
         fi
+    done
+    [ -n "$a05_p" ] || return 0
+    timeout 8 "$a05_bb" nsenter -t "$a05_p" -m /system/bin/sh /data/oneos_genv.sh /system/bin/dumpsys -t 5 thermalservice 2>/dev/null | a05_hal_skin
+}
+"""
+
+THERMAL_WORKER = THERMAL_FUNCTIONS + THERMAL_SAMPLE + r"""
+a05_stage=$1; a05_bb=$2; a05_takeover=$3; a05_sample_dir=$4
+echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null
+a05_ns=$(cat "$a05_stage/guest_mntns" 2>/dev/null)
+a05_host_ns=$(readlink /proc/1/ns/mnt 2>/dev/null)
+a05_rootdev=$(cat "$a05_stage/guest_rootdev" 2>/dev/null)
+a05_hostdev=$(stat -L -c %d /proc/1/root/ 2>/dev/null)
+[ -n "$a05_ns" ] && [ -n "$a05_host_ns" ] && [ "$a05_ns" != "$a05_host_ns" ] || exit 0
+a05_session_live() {
+    [ ! -e "$a05_stage/data/oneos_rec_stop" ] &&
+    [ "$(cat "$a05_stage/tmp/a05_thermal_session" 2>/dev/null)" = "$a05_sample_dir" ] &&
+    [ "$(cat "$a05_stage/guest_mntns" 2>/dev/null)" = "$a05_ns" ]
+}
+while a05_session_live; do
+    a05_skin=$(a05_kernel_skin)
+    a05_source=kernel
+    if ! a05_hot "$a05_skin"; then
+        a05_skin=$(a05_guest_skin)
+        a05_source=HAL
     fi
+    a05_session_live || exit 0
+    if a05_hot "$a05_skin"; then
+        # Unique per-session root-only directory. No property writes or
+        # competing return script; the one existing watcher owns teardown.
+        printf '%s %s\n' "$a05_skin" "$a05_source" > "$a05_sample_dir/hot.tmp" &&
+            mv "$a05_sample_dir/hot.tmp" "$a05_sample_dir/hot"
+        exit 0
+    fi
+    sleep 10
+done
+"""
+
+THERMAL_REQUEST = r"""if { [ -z "$req" ] || [ "$req" = ksud:soft-reboot ]; } && [ -n "$a05_sample_dir" ] && [ -f "$a05_sample_dir/hot" ]; then
+    echo "$(date) A05 thermal precaution: skin $(cat "$a05_sample_dir/hot") C; returning to Android"
+    req=thermal:a05-skin
 fi"""
 
 def embedded_shell(text):
@@ -176,16 +231,53 @@ esac
     old = 'if [ "${ONEOS_HEAT_CAP:-1}" != 1 ]; then\n    STAGE="$STAGE" BB="$BB"'
     new = 'if [ "${ONEOS_HEAT_CAP:-1}" != 1 ] && ! case "${ONEOS_PROFILE:-}" in a05-f|a05-m) true ;; *) false ;; esac; then\n    STAGE="$STAGE" BB="$BB"'
     source = replace_once(source, old, new)
-    # Read-only guest temperature guard inside the existing return watcher.
-    anchor = 'SESSION_MAX="${ONEOS_SESSION_MAX:-0}"'
-    source = replace_once(source, anchor, anchor + r"""
-A05_THERMAL_GUARD=0
-case "${ONEOS_PROFILE:-}" in a05-f|a05-m) A05_THERMAL_GUARD=1 ;; esac
-""")
+    # Refuse a hot switch before shutting down any host services. No
+    # synthetic temperatures, and an unavailable sensor is not a hot result.
+    anchor = 'echo "Preflight passed (ONEOS_APP=$APP, profile ${ONEOS_PROFILE:-none}, busybox $BB, resetprop $RP, mount namespace $SELF_NS)"'
+    source = replace_once(source, anchor, THERMAL_FUNCTIONS + r"""
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        a05_pre_skin=$(a05_kernel_skin)
+        if ! a05_hot "$a05_pre_skin"; then
+            a05_pre_skin=$(timeout 8 /system/bin/dumpsys -t 5 thermalservice 2>/dev/null | a05_hal_skin)
+        fi
+        if a05_hot "$a05_pre_skin"; then
+            refuse "A05 thermal precaution: skin $a05_pre_skin C. Let the phone cool before switching."
+        fi
+        ;;
+esac
+""" + anchor)
+    anchor = 'if [ "$RETURN_MAX" -gt 0 ]; then'
+    source = replace_once(source, anchor, r"""
+A05_THERMAL_DIR=""
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        # Keep a safe return watcher even for command-line sessions.
+        [ "$RETURN_MAX" -gt 0 ] || RETURN_MAX=600
+        A05_THERMAL_DIR=$($BB mktemp -d "$STAGE/tmp/a05-thermal.XXXXXX")
+        if [ -n "$A05_THERMAL_DIR" ] && [ -d "$A05_THERMAL_DIR" ]; then
+            printf '%s\n' "$A05_THERMAL_DIR" > "$STAGE/tmp/a05_thermal_session"
+            $BB sh -c "
+""" + embedded_shell(THERMAL_WORKER) + r"""
+" a05-thermal "$STAGE" "$BB" "$TAKEOVER_PID" "$A05_THERMAL_DIR" </dev/null >/dev/null 2>&1 &
+            echo "A05 thermal precaution: independent skin monitor armed (48 C)"
+        else
+            echo "!!! A05 thermal precaution: could not create monitor state"
+        fi
+        ;;
+esac
+""" + anchor)
     anchor = r"""        t=0; total=0; dead=0; sfgone=0; prev_failed=0; homebase=0; wmbase=0; wmseen=0; sui=0"""
-    source = replace_once(source, anchor, '        a05_thermal_guard=$A05_THERMAL_GUARD; a05_stage=$STAGE; a05_bb=$BB\n' + anchor)
+    source = replace_once(source, anchor, '        a05_sample_dir=$A05_THERMAL_DIR\n' + anchor)
+    anchor = r"""            while [ \$i -lt 10 ] && [ -z \"\$(getprop oneos.guest.powerctl)\" ]; do"""
+    source = replace_once(source, anchor, anchor + r"""
+                [ -n \"\$a05_sample_dir\" ] && [ -f \"\$a05_sample_dir/hot\" ] && break""")
     anchor = r"""            req=\$(getprop oneos.guest.powerctl)"""
-    source = replace_once(source, anchor, anchor + "\n" + "\n".join("            " + line for line in embedded_shell(THERMAL_GUARD).splitlines()))
+    source = replace_once(source, anchor, anchor + "\n" + "\n".join("            " + line for line in embedded_shell(THERMAL_REQUEST).splitlines()) + r"""
+            if [ \"\$req\" = thermal:a05-skin ]; then
+                # Skip extra logcat and Binder dumps on a hot return.
+                exec /system/bin/sh $STAGE/return_to_oneui.sh a05-thermal
+            fi""")
     # Keep full diagnostics when requested, but on a small host avoid
     # forcing a heavyweight WindowManager dump every 30 s.
     anchor = '# 0.5.51 (owner: "Disable all logs when we are talking live"): not with Full session logs off.'
@@ -212,13 +304,25 @@ case "${ONEOS_PROFILE:-}" in a05-f|a05-m) A05_SAMPLE_INTERVAL=60; A05_TOP_PREFIX
     source = replace_once(source, old, "\n".join("                      " + line for line in embedded_shell(GPU_DIAG).splitlines()))
     return source
 
+def patch_return(source):
+    anchor = '# Hold the panel awake before its framework is removed, not only once Gate A'
+    source = replace_once(source, anchor, r'''if [ "$1" = a05-thermal ]; then
+    touch "$S/data/oneos_rec_stop" 2>/dev/null
+fi
+''' + anchor)
+    anchor = 'DR=$S/diag_return'
+    source = replace_once(source, anchor, 'if [ "$1" != a05-thermal ]; then\n' + anchor)
+    anchor = '# servicemanager logs to the kernel log, not logcat:'
+    source = replace_once(source, anchor, 'else\n    echo "A05 thermal return: skipping optional return-time diagnostics"\nfi\n\n' + anchor)
+    return source
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--check", action="store_true")
     a = p.parse_args()
     out = []
-    for n, f in (("oneos_switch.sh", patch_switch), ("guest_prepare.sh", patch_prepare), ("guest_props.sh", patch_props)):
+    for n, f in (("oneos_switch.sh", patch_switch), ("guest_prepare.sh", patch_prepare), ("guest_props.sh", patch_props), ("return_to_oneui.sh", patch_return)):
         path = a.root / "switcher/assets" / n
         out.append((path, f(path.read_text())))
     for path, content in out:
