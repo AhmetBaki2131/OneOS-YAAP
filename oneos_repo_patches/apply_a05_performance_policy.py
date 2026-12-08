@@ -44,6 +44,69 @@ HWUI_BLOCK = r'''    # A05's Mali-G52 implements GLES 3.2. The host OneOS app pr
     esac
 '''
 
+# The 0.5.118 A05 report had 33 boot dex2oat invocations with -j8 and
+# CPU PSI above 80%. Bound ART concurrency, not kernel clocks or CPU masks.
+# Keep Android's native profile-guided background job and its idle/charging
+# constraints. No forced speed compilation, cache deletion or fake cpusets.
+ART_BLOCK = r'''    A05_ART_ACTIVE=0
+    case "${ONEOS_PROFILE:-}" in
+        a05-f|a05-m)
+            if [ "$A05_DONOR_IMAGE" = originos7-pd2609ma ] &&
+               [ "$A05_DONOR_VIVO" = 1 ] &&
+               [ "${ONEOS_GUEST_A05_ART:-1}" = 1 ] &&
+               [ -f "$STAGE/data/oneos_guest_artd" ]; then
+                a05_art_prop() {
+                    local key="$1" val="$2" mode="$3" hv current
+                    # Host list reflects the original pre-guest properties.
+                    # Guest-only entries are staged in NEW and restored by ADDED.
+                    if grep -qxF "$key" "$HOST"; then
+                        hv=$(getprop "$key")
+                        current=$hv
+                    else
+                        hv=''
+                        current=$(awk -v k="$key" 'index($0,k "=")==1 {v=substr($0,length(k)+2)} END {print v}' "$NEW")
+                    fi
+                    if [ "$mode" = cap ]; then
+                        # Keep an already lower positive value; do not raise it.
+                        case "$current" in
+                            1|2|3) [ "$current" -le "$val" ] && val=$current ;;
+                        esac
+                    fi
+                    if grep -qxF "$key" "$HOST"; then
+                        [ "$hv" = "$val" ] && return 0
+                        # Do not overwrite a key already tracked by another policy.
+                        if [ -f "$OVR" ] && awk -v k="$key" 'index($0,k "=")==1 {found=1} END {exit !found}' "$OVR"; then
+                            echo "A05 ART: $key already overridden, kept"
+                            return 0
+                        fi
+                        printf '%s=%s\n' "$key" "$hv" >> "$OVR" || return 1
+                        "$RP" -n "$key" "$val" 2>/dev/null
+                    else
+                        drop_new "$key" || true
+                        printf '%s=%s\n' "$key" "$val" >> "$NEW"
+                    fi
+                }
+                a05_art_prop dalvik.vm.boot-dex2oat-threads 3 cap
+                a05_art_prop dalvik.vm.dex2oat-threads 3 cap
+                a05_art_prop dalvik.vm.background-dex2oat-threads 2 cap
+                a05_art_prop pm.dexopt.first-boot.concurrency 1 cap
+                a05_art_prop pm.dexopt.boot-after-ota.concurrency 1 cap
+                a05_art_prop pm.dexopt.boot-after-mainline-update.concurrency 1 cap
+                a05_art_prop pm.dexopt.bg-dexopt.concurrency 1 cap
+                a05_art_prop pm.dexopt.bg-dexopt speed-profile filter
+                # Even an explicit legacy enable file must not trigger a full
+                # speed pass on this profile; let Android own scheduling.
+                touch "$STAGE/data/oneos_a05_native_dexopt"
+                A05_ART_ACTIVE=1
+            fi
+            ;;
+    esac
+'''
+ART_VERIFY = r'''    if [ "$A05_ART_ACTIVE" = 1 ]; then
+        echo "A05 ART: boot threads=$(getprop dalvik.vm.boot-dex2oat-threads) normal=$(getprop dalvik.vm.dex2oat-threads) background=$(getprop dalvik.vm.background-dex2oat-threads) background concurrency=$(getprop pm.dexopt.bg-dexopt.concurrency) filter=$(getprop pm.dexopt.bg-dexopt)"
+    fi
+'''
+
 GAMEWATCH_BLOCK = r'''# A05 OriginOS GameWatch is a donor performance monitor, not a game renderer.
 # In report 5fed4914e236d0eb it repeatedly called missing IVPerf and tried to
 # read vivo's absent /sys/rsc/cpucap_notif. Hide only this standalone package
@@ -262,7 +325,16 @@ def embedded_shell(text):
 
 def patch_prepare(source):
     anchor = "# Nothing of the guest on One UI's own partitions (host_part_mounts, top)."
-    return patch_frame_hooks(patch_overlay_prepare(replace_once(source, anchor, GAMEWATCH_BLOCK + anchor)))
+    source = replace_once(source, anchor, GAMEWATCH_BLOCK + anchor)
+    # The legacy optional all-app pass starts after two minutes even while
+    # actively using the phone. For this measured profile use ART Service's
+    # native scheduler instead; do not touch other phones or guest images.
+    marker = 'cat > "$STAGE/data/local/tmp/app_storage_loop.sh" <<\'APPLOOP\''
+    source = replace_once(source, marker, 'rm -f "$STAGE/data/oneos_a05_native_dexopt"\n' + marker)
+    legacy = 'if [ $up -eq 12 ] && [ -f /data/oneos_dexopt.enable ]; then'
+    source = replace_once(source, legacy, r'''if [ $up -eq 12 ] && [ -f /data/oneos_dexopt.enable ] &&
+       [ ! -f /data/oneos_a05_native_dexopt ]; then''')
+    return patch_frame_hooks(patch_overlay_prepare(source))
 
 def patch_props(source):
     initial = '    echo "guest_props add: host set $(date +%T)"'
@@ -270,9 +342,9 @@ def patch_props(source):
     retry = '    if [ ! -e /sys/class/kgsl/kgsl-3d0/gpu_model ] && [ "${ONEOS_GUEST_RE_RETRY:-0}" != 1 ]; then'
     source = replace_once(source, retry, retry[:-6] + ' &&\n       { [ "$A05_DONOR_SCAN" != 1 ] || [ "$A05_DONOR_RETRY" = 1 ]; }; then')
     anchor = '    echo "guest_props add: batch $(date +%T)"'
-    source = replace_once(source, anchor, HWUI_BLOCK + anchor)
+    source = replace_once(source, anchor, HWUI_BLOCK + ART_BLOCK + anchor)
     after = '    echo "guest_props add: batch done $(date +%T)"'
-    return replace_once(source, after, after + r'''
+    return replace_once(source, after, after + '\n' + ART_VERIFY + r'''
     if [ "$A05_HWUI_GL_ACTIVE" = 1 ]; then
         if [ "$(getprop debug.hwui.renderer)" = skiagl ] &&
            [ "$(getprop ro.hwui.use_vulkan)" = false ]; then

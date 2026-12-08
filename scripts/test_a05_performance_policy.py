@@ -73,6 +73,76 @@ resetprop_mock() { echo "$2=$3" >> "$WRITES"; }
             self.assertEqual((tmp / "new").read_text(), "debug.hwui.renderer=skiagl\nro.hwui.use_vulkan=false\n")
             self.assertEqual((tmp / "ovr").read_text(), "")
 
+    def test_art_caps_and_host_restore(self):
+        fake = r'''
+getprop() { awk -v k="$1" 'index($0,k "=")==1 {print substr($0,length(k)+2)}' "$VALUES"; }
+drop_new() { awk -v k="$1" 'index($0,k "=")!=1' "$NEW" > "$NEW.tmp"; mv "$NEW.tmp" "$NEW"; }
+resetprop_mock() { printf '%s=%s\n' "$2" "$3" >> "$WRITES"; }
+'''
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "data").mkdir()
+            artd = tmp / "data/oneos_guest_artd"
+            marker = tmp / "data/oneos_a05_native_dexopt"
+            artd.touch()
+            host = "dalvik.vm.boot-dex2oat-threads\ndalvik.vm.dex2oat-threads\npm.dexopt.bg-dexopt\n"
+            values = ("dalvik.vm.boot-dex2oat-threads=8\n"
+                      "dalvik.vm.dex2oat-threads=2\n"
+                      "pm.dexopt.bg-dexopt=speed\n")
+            donor = ("dalvik.vm.background-dex2oat-threads=8\n"
+                     "pm.dexopt.bg-dexopt.concurrency=4\n"
+                     "unrelated.property=preserve\n")
+            for profile, image, vivo, enable, guest_artd, expect in [
+                ("a05-f", "originos7-pd2609ma", "1", "1", True, True),
+                ("a05-m", "originos7-pd2609ma", "1", "1", True, True),
+                ("s24", "originos7-pd2609ma", "1", "1", True, False),
+                ("a05-f", "unknown", "1", "1", True, False),
+                ("a05-f", "originos7-pd2609ma", "0", "1", True, False),
+                ("a05-f", "originos7-pd2609ma", "1", "0", True, False),
+                ("a05-f", "originos7-pd2609ma", "1", "1", False, False),
+            ]:
+                with self.subTest(profile=profile, image=image, vivo=vivo, enabled=enable, artd=guest_artd):
+                    marker.unlink(missing_ok=True)
+                    artd.unlink(missing_ok=True)
+                    if guest_artd:
+                        artd.touch()
+                    for name, contents in [("host", host), ("values", values), ("new", donor),
+                                           ("writes", ""), ("ovr", "")]:
+                        (tmp / name).write_text(contents)
+                    run(fake + p.ART_BLOCK, ONEOS_PROFILE=profile, A05_DONOR_IMAGE=image,
+                        A05_DONOR_VIVO=vivo, ONEOS_GUEST_A05_ART=enable, STAGE=d,
+                        HOST=str(tmp / "host"), NEW=str(tmp / "new"), OVR=str(tmp / "ovr"),
+                        VALUES=str(tmp / "values"), WRITES=str(tmp / "writes"), RP="resetprop_mock")
+                    self.assertEqual(marker.exists(), expect)
+                    if expect:
+                        self.assertEqual((tmp / "writes").read_text(),
+                                         "dalvik.vm.boot-dex2oat-threads=3\npm.dexopt.bg-dexopt=speed-profile\n")
+                        self.assertEqual((tmp / "ovr").read_text(),
+                                         "dalvik.vm.boot-dex2oat-threads=8\npm.dexopt.bg-dexopt=speed\n")
+                        props = dict(x.split("=", 1) for x in (tmp / "new").read_text().splitlines())
+                        self.assertEqual(props, {
+                            "unrelated.property": "preserve",
+                            "dalvik.vm.background-dex2oat-threads": "2",
+                            "pm.dexopt.first-boot.concurrency": "1",
+                            "pm.dexopt.boot-after-ota.concurrency": "1",
+                            "pm.dexopt.boot-after-mainline-update.concurrency": "1",
+                            "pm.dexopt.bg-dexopt.concurrency": "1",
+                        })
+                    else:
+                        self.assertEqual((tmp / "new").read_text(), donor)
+                        self.assertEqual((tmp / "writes").read_text(), "")
+                        self.assertEqual((tmp / "ovr").read_text(), "")
+
+    def test_art_preserves_native_job_constraints(self):
+        source = p.patch_prepare(h.patch_prepare(
+            (ROOT / "OneOS-source/switcher/assets/guest_prepare.sh").read_text()))
+        self.assertIn('[ ! -f /data/oneos_a05_native_dexopt ]; then', source)
+        self.assertIn('rm -f "$STAGE/data/oneos_a05_native_dexopt"', source)
+        self.assertNotIn("cpu-set", p.ART_BLOCK)
+        self.assertNotIn("disable_bg_dexopt", p.ART_BLOCK)
+        self.assertNotIn("compile -m speed ", p.ART_BLOCK)
+        self.assertNotIn("thermal", p.ART_BLOCK)
+
     def test_gpu_read_only_and_fallbacks(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
