@@ -20,6 +20,7 @@ HOST_CONNECTIVITY = "69507b486a1e6db77b1a3b4810db5c43753f3a9fe6219638a0d58c3067c
 ORIGINAL = {
     "framework_patched.jar": "1ce25f4cc744de26b47209919878b1bd514de1346ab879d3ab385c2897ebaf9c",
     "services_patched.jar": "f1f8eaf66dbfe6702b320612c7157fec6b5da3d5e74d1b5df05b95270827a6ea",
+    "vivo-services_patched.jar": "da6f0085daff3a9a146d31bee7c0b09db5004c3a0c31861b189b11b93d6cce0e",
     "guards.txt": "36dd95fa014854a856478d465bd11e1e4cfd1012863c6daec0cb1d752b5f7557",
 }
 CANDIDATE = {
@@ -30,6 +31,7 @@ CANDIDATE = {
 REPLAY_CANDIDATE = {
     "framework_patched.jar": ("framework.jar", "f110fd285631e7db0cb73de92dcf58dd5ce67eac345d3dec4a0173434437e9be"),
     "services_patched.jar": ("services.jar", "d5ab66ebf11d79721ae27bba43d078f7177280ade7ece808f18940aa403234a1"),
+    "vivo-services_patched.jar": ("vivo-services.jar", "5e6b5dda6410f5bd147b66738e10ce85baf54f861f7bdf5318cf12b0c4269012"),
 }
 
 def digest(data: bytes) -> str:
@@ -77,6 +79,7 @@ if grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneo
     origin_policy_check /apex/com.android.tethering/javalib/service-connectivity.jar @HCO@
     origin_policy_check "$STAGE/framework_patched.jar" @GFW@
     origin_policy_check "$STAGE/services_patched.jar" @GSV@
+    origin_policy_check "$STAGE/vivo-services_patched.jar" @GVS@
     echo "OriginOS A05: host and signed class bridge verified before shutdown"
     unset origin_observed
 fi
@@ -84,7 +87,8 @@ fi
 '''
     for tag,value in {"@HFW@": HOST_FRAMEWORK, "@HSV@": HOST_SERVICES,
                       "@HCO@": HOST_CONNECTIVITY, "@GFW@": CANDIDATE["framework_patched.jar"][1],
-                      "@GSV@": CANDIDATE["services_patched.jar"][1]}.items():
+                      "@GSV@": CANDIDATE["services_patched.jar"][1],
+                      "@GVS@": CANDIDATE.get("vivo-services_patched.jar", ("", ORIGINAL["vivo-services_patched.jar"]))[1]}.items():
         gate = gate.replace(tag,value)
     return replace_once(s,anchor,gate+anchor,"OriginOS early policy gate")
 
@@ -110,7 +114,8 @@ if grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneo
        ! oneos_policy_hash "$ROOTFS/system/framework/framework.jar" @STOCK_F@ ||
        ! oneos_policy_hash "$ROOTFS/system/framework/services.jar" @STOCK_S@ ||
        ! oneos_policy_hash "$STAGE/framework_patched.jar" @CANDIDATE_F@ ||
-       ! oneos_policy_hash "$STAGE/services_patched.jar" @CANDIDATE_S@; then
+       ! oneos_policy_hash "$STAGE/services_patched.jar" @CANDIDATE_S@ ||
+       ! oneos_policy_hash "$STAGE/vivo-services_patched.jar" @CANDIDATE_V@; then
         echo "ERROR: experimental OriginOS A05 policy bridge input mismatch; refusing guest startup"
         exit 3
     fi
@@ -120,7 +125,8 @@ fi
     pins = {"@HOST_F@": HOST_FRAMEWORK, "@HOST_S@": HOST_SERVICES,
             "@HOST_C@": HOST_CONNECTIVITY, "@STOCK_F@": STOCK_FRAMEWORK,
             "@STOCK_S@": STOCK_SERVICES, "@CANDIDATE_F@": CANDIDATE["framework_patched.jar"][1],
-            "@CANDIDATE_S@": CANDIDATE["services_patched.jar"][1]}
+            "@CANDIDATE_S@": CANDIDATE["services_patched.jar"][1],
+            "@CANDIDATE_V@": CANDIDATE.get("vivo-services_patched.jar", ("", ORIGINAL["vivo-services_patched.jar"]))[1]}
     for tag, value in pins.items():
         gate = gate.replace(tag, value)
     s = replace_once(s, anchor, gate + anchor, "services bind gate")
@@ -136,11 +142,11 @@ elif ''' + anchor[3:], "framework bind")
     return s
 
 def patched_gradle(s: str) -> str:
-    # Only these three locally supplied files may be packed instead of fetched.
+    # Only the pinned local candidate files and guard manifest may replace remote assets.
     # Existing signed BuildConfig list pins and the finished-APK verification
     # still check them; no remote mapping is invented.
     old = '                val f = File(dir, n)\n                val publishedBytes = publishedSizes[sum]'
-    new = '''                if (id == "originos" && n in setOf("framework_patched.jar", "services_patched.jar", "guards.txt")) {
+    new = '''                if (id == "originos" && n in setOf(@LOCAL_FILES@)) {
                     val privateFile = File(packages.get().asFile, "a05-originos-private/$n")
                     if (!privateFile.isFile || privateFile.length() !in 1L..receiveMax || sha(privateFile) != sum) {
                         problems += "$n: exact private A05 experiment input missing or modified"
@@ -148,6 +154,8 @@ def patched_gradle(s: str) -> str:
                     continue
                 }
 ''' + old
+    local_files = ', '.join(f'"{name}"' for name in [*CANDIDATE, 'guards.txt'])
+    new = new.replace('@LOCAL_FILES@', local_files)
     return replace_once(s, old, new, "verified private assets")
 
 def patched_app(s: str) -> str:
@@ -186,7 +194,7 @@ def prepare(root: Path, candidate: Path, check: bool) -> None:
         root / "app-android/app/src/full/kotlin/com/fahadali/oneos/session/AppAssets.kt": patched_app,
     }
     output = {p: fn(p.read_text()) for p, fn in changes.items()}
-    # Verify every original guard is still present. Only two hashes and the
+    # Verify every original guard is still present. Only candidate hashes and the
     # explanatory note may differ; the source entries were exact-hash checked.
     old_entries = re.findall(r"^([0-9a-f]{64})  (\S+)$", graw.decode(), re.M)
     new_entries = dict((n, h) for h, n in re.findall(r"^([0-9a-f]{64})  (\S+)$", guards, re.M))

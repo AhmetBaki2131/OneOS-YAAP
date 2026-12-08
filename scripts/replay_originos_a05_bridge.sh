@@ -10,7 +10,7 @@ OUT=$1
 SDK=$2
 BASES="${3:-}"
 mkdir -p "$OUT"
-test ! -e "$OUT/framework.jar" && test ! -e "$OUT/services.jar"
+test ! -e "$OUT/framework.jar" && test ! -e "$OUT/services.jar" && test ! -e "$OUT/vivo-services.jar"
 mkdir -p "$WORK/deps" "$WORK/classes"
 # Use exact dexlib dependencies from the audited Android SDK, falling back to
 # the upstream Maven repositories if this runner carries a different SDK.
@@ -34,12 +34,13 @@ dep a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab com/google/
 dep a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26 com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar "$MAVEN"
 dep 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7 com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar "$MAVEN"
 CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
-javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java" "$HERE/OriginOsSensorTransitionGuard.java"
+javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java" "$HERE/OriginOsSensorTransitionGuard.java" "$HERE/OriginOsVivoProxGuard.java"
 java_replay() { java -Duser.timezone=UTC -Xmx3g -cp "$CP" ReplayOriginOsBridge "$@"; }
 FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
 if [ -n "$BASES" ]; then
     cp "$BASES/framework_patched.jar" "$WORK/framework.jar"
     cp "$BASES/services_patched.jar" "$WORK/services.jar"
+    if [ -f "$BASES/vivo-services_patched.jar" ]; then cp "$BASES/vivo-services_patched.jar" "$WORK/vivo-services.jar"; fi
 fi
 get 1ce25f4cc744de26b47209919878b1bd514de1346ab879d3ab385c2897ebaf9c "$WORK/framework.jar" "$FILES/sets-2/1ce25f4cc744de26b47209919878b1bd514de1346ab879d3ab385c2897ebaf9c"
 get f1f8eaf66dbfe6702b320612c7157fec6b5da3d5e74d1b5df05b95270827a6ea "$WORK/services.jar" "$FILES/sets-1/f1f8eaf66dbfe6702b320612c7157fec6b5da3d5e74d1b5df05b95270827a6ea"
@@ -60,4 +61,8 @@ rebuild services 67409615776f1000d83387d6197d1989c5fb49130ca66fa5e03fbeee14d096b
 mv "$OUT/services.jar" "$WORK/services-replayed.jar"
 java -Duser.timezone=UTC -Xmx3g -cp "$CP" OriginOsSensorTransitionGuard "$WORK/services-replayed.jar" "$OUT/services.jar" "$SDK/build-tools/36.0.0/zipalign"
 echo "d5ab66ebf11d79721ae27bba43d078f7177280ade7ece808f18940aa403234a1  $OUT/services.jar" | sha256sum -c -
-echo "Verified deterministic framework and guarded services replay with Vivo sensor transition null guard."
+# Exact donor Vivo service: skip only the absent SceneRecognize boot callback.
+get da6f0085daff3a9a146d31bee7c0b09db5004c3a0c31861b189b11b93d6cce0e "$WORK/vivo-services.jar" "$FILES/sets-1/da6f0085daff3a9a146d31bee7c0b09db5004c3a0c31861b189b11b93d6cce0e"
+java -Duser.timezone=UTC -Xmx3g -cp "$CP" OriginOsVivoProxGuard "$WORK/vivo-services.jar" "$OUT/vivo-services.jar" "$SDK/build-tools/36.0.0/zipalign"
+echo "5e6b5dda6410f5bd147b66738e10ce85baf54f861f7bdf5318cf12b0c4269012  $OUT/vivo-services.jar" | sha256sum -c -
+echo "Verified deterministic framework and both guarded services JARs; Vivo transition and proximity boot callback null guards."

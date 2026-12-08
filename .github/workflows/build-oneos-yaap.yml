@@ -338,6 +338,19 @@ jobs:
           cat "$REL/certificate.txt"
           grep -Fx 'Signer #1 certificate SHA-256 digest: adbb4b392666b3e5b8452d74289427f19d4de042aa45c01aaa4f7a6052bba8c0' "$REL/certificate.txt"
           python3 OneOS/scripts/check-staging-apk.py "$DEST"
+          # The new Vivo guard must be physically packed, not a remote reference.
+          python3 - "$DEST" <<'PY'
+          import hashlib, sys, zipfile
+          sys.path.insert(0, "yaap/scripts")
+          from prepare_originos_a05_experiment import REPLAY_CANDIDATE
+          name = "vivo-services_patched.jar"
+          pin = REPLAY_CANDIDATE[name][1]
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              manifest = apk.read("assets/oneos/sets/originos.sha256").decode()
+              assert f"{pin}  {name}" in manifest.splitlines(), "missing Vivo guard manifest pin"
+              assert hashlib.sha256(apk.read("assets/oneos/files/" + pin)).hexdigest() == pin, "Vivo guard not packed"
+          print("Verified exact Vivo proximity boot guard is packed in the signed APK")
+          PY
           # Verify the merged, packaged activity configuration (not just source).
           APKANALYZER="$(find "$SDK_ROOT/cmdline-tools" -type f -name apkanalyzer -print -quit)"
           test -n "$APKANALYZER"
@@ -379,6 +392,8 @@ jobs:
           A05F/M multi-ROM hardware policy: guest-only NFC/IR, biometric, UWB/eSIM, optional sensor and fold/AOD exclusions. Host accelerometer, light, proximity, Wi-Fi, LTE and normal graphics retained. Donor-specific Vivo services and Qualcomm rendering extras disabled; no package uninstall. Also avoids added 5G/dual-NR features, unused Essential Key, UDFPS ring/helpers, AOSP doze overlay and the optional Dolby bridge; preserves Nothing Glyph retry-loop workaround and genuine host face capability. Guest ABI fingerprints and crash capture fallback improve diagnostics. Offline policy tests passed; device boots not yet verified.
           OriginOS transition crash fix: preserve both start/finish transition paths when VivoSensorImpl is not yet available; notify the sensor normally when present. Offline class and resource audit passed; no live boot verification yet.
           A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
+
+          OriginOS PD2609 A05: fixes the captured VivoProxCaliService.java:460 system_server crash by checking SceneRecognizeRegisterCallback before its boot notification. Exact original Vivo service JAR and output hashes verified; all unrelated classes and resources audited unchanged. Keeps proximity calibration and other sensor callbacks. No physical-device boot verification yet.
 
           OriginOS PD2609 A05: apply CameraActionService and KeyguardSlide component overrides in guest SystemConfig before package scanning, with exact image and APK manifest guards; static wallpapers retained. Runtime fallback verifies actual guest PackageManager PID. No host package or GPU change; real boot still needs verification.
 

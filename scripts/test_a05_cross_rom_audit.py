@@ -12,7 +12,7 @@ import apply_android15_16_17_compat as compat
 
 ANCHOR='echo "Preflight passed (ONEOS_APP=$APP, profile ${ONEOS_PROFILE:-none}, busybox $BB, resetprop $RP, mount namespace $SELF_NS)"'
 class CrossRomAudit(unittest.TestCase):
-    def gate(self, profile="a05-f", sdk="37", host_ok=True, stage_ok=True, image="originos7-pd2609ma", set_id="originos", oneui=""):
+    def gate(self, profile="a05-f", sdk="37", host_ok=True, stage_ok=True, image="originos7-pd2609ma", set_id="originos", oneui="", vivo_ok=True, vivo_present=True):
         with tempfile.TemporaryDirectory() as d:
             d=Path(d);host=d/"host";stage=d/"stage"
             host.mkdir();stage.mkdir()
@@ -22,6 +22,8 @@ class CrossRomAudit(unittest.TestCase):
                 (host/name).write_text(value)
             (stage/"framework_patched.jar").write_text(origin.CANDIDATE["framework_patched.jar"][1] if stage_ok else "bad")
             (stage/"services_patched.jar").write_text(origin.CANDIDATE["services_patched.jar"][1])
+            if vivo_present:
+                (stage/"vivo-services_patched.jar").write_text(origin.CANDIDATE.get("vivo-services_patched.jar", ("", origin.ORIGINAL["vivo-services_patched.jar"]))[1] if vivo_ok else "bad")
             s=origin.patched_switch(ANCHOR).replace("/system/framework/",str(host)+"/").replace("/apex/com.android.tethering/javalib/",str(host)+"/")
             script=f"""STAGE='{stage}'
 APP=1
@@ -42,6 +44,22 @@ refuse() {{ echo "$*"; exit 2; }}
                 r=self.gate(**args)
                 self.assertEqual(r.returncode,2,r.stdout+r.stderr)
                 self.assertNotIn("Preflight passed",r.stdout)
+    def test_originos_public_replay_requires_exact_vivo_guard(self):
+        old = origin.CANDIDATE
+        try:
+            origin.CANDIDATE = origin.REPLAY_CANDIDATE
+            self.assertEqual(self.gate().returncode, 0)
+            for args in ({"vivo_ok": False}, {"vivo_present": False}):
+                r = self.gate(**args)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertNotIn("Preflight passed", r.stdout)
+            name = "vivo-services_patched.jar"
+            pin = origin.REPLAY_CANDIDATE[name][1]
+            self.assertEqual(origin.replace_hashes(f"{origin.ORIGINAL[name]}  {name}\n", {name: pin}), f"{pin}  {name}\n")
+            gradle = origin.patched_gradle('                val f = File(dir, n)\n                val publishedBytes = publishedSizes[sum]')
+            self.assertIn(f'"{name}"', gradle)
+        finally:
+            origin.CANDIDATE = old
     def test_other_rom_unchanged(self):
         r=self.gate(profile="a05-m",image="pixelos17-onyx",set_id="pixelos",host_ok=False,stage_ok=False)
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
