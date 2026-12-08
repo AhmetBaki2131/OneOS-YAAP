@@ -15,6 +15,14 @@ def replace_once(source, old, new):
 # In particular, retain real host values, even when they are intentionally
 # absent or empty on an AOSP host.
 SOC_PROPERTY_FILTER = r'''            if (a05 ~ /^a05-[fm]$/) {
+                # ART instruction-set variants and compilation CPU sets come
+                # from the actual host, not an unrelated donor boot image.
+                if (key ~ /^(ro\.)?dalvik\.vm\.isa\.(arm|arm64)\.(variant|features)$/ || key ~ /^dalvik\.vm\.([a-z]+-)?dex2oat-cpu-set$/) next
+                # The key itself identifies a foreign low-level driver.
+                # Do not import its tuning even if the donor CPU is unknown.
+                # Native Mali settings from the host are retained. Donor Mali
+                # tuning is not portable between Mali driver generations.
+                if (key ~ /^(debug|persist\.sys|persist\.vendor|ro\.vendor|vendor)\.(adreno|kgsl|xclipse|amdgpu|powervr|pvr|immortalis|mali)\./) next
                 if (key ~ /^(ro\.soc\.|ro\.board\.platform$|ro\.hardware($|\.)|ro\.product\.cpu\.|ro\.cpu\.|ro\.arch$|ro\.mediatek\.|ro\.vendor\.mediatek\.|ro\.vendor\.soc\.|(ro\.|persist\.)?vendor\.(qti|qcom|qualcomm)\.|persist\.sys\.(qti|qcom|qualcomm)\.|ro\.vendor\.radio\.modem\.provider$|ro\.vendor\.extension_library$|ro\.vendor\.perf\.|vendor\.perf\.|persist\.vendor\.perf\.|ro\.qcom\.|ro\.qualcomm\.|ro\.gfx\.driver\.|ro\.opengles\.version$|ro\.vulkan\.)/) next
             }
 '''
@@ -23,7 +31,9 @@ RETRY_BLOCK = r'''    # A05 never has an Adreno/KGSL GPU. A missing property sti
     # be explicitly false: some Oplus builds default the retry to enabled.
     case "${ONEOS_PROFILE:-}" in
         a05-f|a05-m)
-            if [ -f /vendor/lib64/egl/libGLES_mali.so ] &&
+            if [ "${A05_DONOR_RETRY:-0}" = 1 ] &&
+               [ "${ONEOS_GUEST_RE_RETRY:-0}" != 1 ] &&
+               [ -f /vendor/lib64/egl/libGLES_mali.so ] &&
                [ ! -e /sys/class/kgsl/kgsl-3d0/gpu_model ]; then
                 RR=persist.sys.renderengine.retry
                 drop_new "$RR" || true

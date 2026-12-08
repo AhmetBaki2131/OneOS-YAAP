@@ -2,6 +2,7 @@
 """A05 guest graphics compatibility and low-overhead, hardware-aware diagnostics."""
 import argparse
 from pathlib import Path
+from a05_donor_profile import DONOR_SCAN, HWUI_SELECTION
 
 def replace_once(source, old, new):
     if source.count(old) != 1 or new in source:
@@ -17,7 +18,8 @@ HWUI_BLOCK = r'''    # A05's Mali-G52 implements GLES 3.2. The host OneOS app pr
     A05_HWUI_GL_ACTIVE=0
     case "${ONEOS_PROFILE:-}" in
         a05-f|a05-m)
-            if [ "${ONEOS_GUEST_A05_HWUI_GL:-1}" = 1 ] &&
+''' + HWUI_SELECTION + r'''
+            if [ "$A05_HWUI_GL_WANTED" = 1 ] &&
                [ -f /vendor/lib64/egl/libGLES_mali.so ] &&
                [ ! -e /sys/class/kgsl/kgsl-3d0/gpu_model ]; then
                 for a05_kv in debug.hwui.renderer=skiagl ro.hwui.use_vulkan=false; do
@@ -104,6 +106,10 @@ def patch_prepare(source):
     return replace_once(source, anchor, GAMEWATCH_BLOCK + anchor)
 
 def patch_props(source):
+    initial = '    echo "guest_props add: host set $(date +%T)"'
+    source = replace_once(source, initial, initial + "\n" + DONOR_SCAN)
+    retry = '    if [ ! -e /sys/class/kgsl/kgsl-3d0/gpu_model ] && [ "${ONEOS_GUEST_RE_RETRY:-0}" != 1 ]; then'
+    source = replace_once(source, retry, retry[:-6] + ' &&\n       { [ "$A05_DONOR_SCAN" != 1 ] || [ "$A05_DONOR_RETRY" = 1 ]; }; then')
     anchor = '    echo "guest_props add: batch $(date +%T)"'
     source = replace_once(source, anchor, HWUI_BLOCK + anchor)
     after = '    echo "guest_props add: batch done $(date +%T)"'

@@ -38,6 +38,12 @@ class SocPolicyTest(unittest.TestCase):
             "ro.vendor.extension_library": "libqti-perfd-client.so",
             "ro.vendor.radio.modem.provider": "qcom", "ro.vendor.perf.foo": "1",
             "ro.gfx.driver.0": "com.qualcomm.qti.gpudrivers", "ro.opengles.version": "196610",
+            "debug.adreno.foo": "1", "persist.vendor.xclipse.foo": "1",
+            "debug.pvr.foo": "1", "ro.vendor.mali.foo": "1",
+            "dalvik.vm.isa.arm64.variant": "cortex-x4",
+            "dalvik.vm.isa.arm64.features": "sve2",
+            "dalvik.vm.dex2oat-cpu-set": "8,9",
+            "dalvik.vm.image-dex2oat-cpu-set": "8,9",
         }
         good = {"ro.oplus.animationlevel": "3", "ro.miui.ui.version.code": "17",
                 "ro.product.system.brand": "vivo", "ro.vivo.version": "7"}
@@ -75,7 +81,7 @@ rp() { printf '%s=%s\\n' "$2" "$3" >> "$WRITES"; }
                 if kgsl: (t/"kgsl").touch()
                 elif (t/"kgsl").exists(): (t/"kgsl").unlink()
                 subprocess.run(["sh","-c",stub+block],text=True,check=True,
-                    env=dict(os.environ,ONEOS_PROFILE=prof,VALUE="1",RP="rp",
+                    env=dict(os.environ,ONEOS_PROFILE=prof,VALUE="1",RP="rp",A05_DONOR_RETRY="1",
                     **{n.upper():str(t/n) for n in ("new","ovr","writes","host")}),capture_output=True)
                 enabled=prof.startswith("a05") and not kgsl
                 self.assertEqual((t/"writes").read_text(), k+"=0\n" if enabled and present else "")

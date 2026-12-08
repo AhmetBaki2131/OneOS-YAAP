@@ -52,6 +52,7 @@ jobs:
           python3 -m unittest discover -s yaap/scripts -p test_a05_cross_rom_audit.py -v
           python3 yaap/oneos_repo_patches/apply_a05_hardware_policy.py --root "$PWD/OneOS" --check
           python3 yaap/oneos_repo_patches/apply_a05_hardware_policy.py --root "$PWD/OneOS"
+          python3 -m unittest discover -s yaap/scripts -p test_a05_donor_profile.py -v
           python3 -m unittest discover -s yaap/scripts -p test_a05_performance_policy.py -v
           python3 yaap/oneos_repo_patches/apply_a05_performance_policy.py --root "$PWD/OneOS" --check
           python3 yaap/oneos_repo_patches/apply_a05_performance_policy.py --root "$PWD/OneOS"
@@ -364,6 +365,8 @@ jobs:
           A05F/M multi-ROM hardware policy: guest-only NFC/IR, biometric, UWB/eSIM, optional sensor and fold/AOD exclusions. Host accelerometer, light, proximity, Wi-Fi, LTE and normal graphics retained. Donor-specific Vivo services and Qualcomm rendering extras disabled; no package uninstall. Also avoids added 5G/dual-NR features, unused Essential Key, UDFPS ring/helpers, AOSP doze overlay and the optional Dolby bridge; preserves Nothing Glyph retry-loop workaround and genuine host face capability. Guest ABI fingerprints and crash capture fallback improve diagnostics. Offline policy tests passed; device boots not yet verified.
           OriginOS transition crash fix: preserve both start/finish transition paths when VivoSensorImpl is not yet available; notify the sensor normally when present. Offline class and resource audit passed; no live boot verification yet.
           A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
+
+          A05 donor-aware CPU/GPU policy: independently identifies actual donor SoC and GPU from staged system properties; missing/conflicting evidence stays unknown/mixed. Retains native Mali driver, Vulkan availability, HWC and physical display mode. Blocks imported foreign driver tuning; scopes the existing Adreno retry workaround to matching Oplus/explicit donor requests. Default HWUI SkiaGL trial only for the reported OriginOS PD2609 image; other ROMs retain their existing backend policies. Offline fixture tests do not verify physical device boot.
           Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
           HyperOS 4 Global (hyper-hk): fixes the captured ConnectivityService missing AllowedTransportsCallback and notifyDenylistChanged ABI using a separate exact class-level bridge. A05F/M only when all host ABI hashes match; no graphics changes and no host APEX replacement. Original Xiaomi and OneOS guards audited; real boots not verified.
           HyperOS China (hyper-f8u): separately pinned framework and service replay, with all original unrelated Xiaomi guards unchanged and the same three host ABI checks. No live boot verification.

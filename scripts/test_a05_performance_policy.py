@@ -64,7 +64,8 @@ resetprop_mock() { echo "$2=$3" >> "$WRITES"; }
             for name in ("new", "ovr", "writes"):
                 (tmp / name).write_text("")
             run(fake + '\ngetprop() { :; }\n' + block, ONEOS_PROFILE="a05-f",
-                NEW=str(tmp / "new"), OVR=str(tmp / "ovr"), WRITES=str(tmp / "writes"), RP="resetprop_mock")
+                NEW=str(tmp / "new"), OVR=str(tmp / "ovr"), WRITES=str(tmp / "writes"), RP="resetprop_mock",
+                A05_DONOR_IMAGE="originos7-pd2609ma", A05_DONOR_VIVO="1")
             self.assertEqual((tmp / "new").read_text(), "debug.hwui.renderer=skiagl\nro.hwui.use_vulkan=false\n")
             self.assertEqual((tmp / "ovr").read_text(), "")
 
