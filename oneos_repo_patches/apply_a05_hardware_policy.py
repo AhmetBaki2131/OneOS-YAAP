@@ -51,15 +51,18 @@ case "${ONEOS_PROFILE:-}" in
         export ONEOS_GUEST_DOZE=0
         # Do not start the extra injected sound-effect process on this host.
         # Native audio, MusicFX, speakers and Bluetooth remain available.
-        export ONEOS_GUEST_DOLBY=0
+        export ONEOS_GUEST_DOLBY=0 ONEOS_GUEST_DUAL_SPK=0
         case " $ONEOS_A05_ABSENT_FEATURES " in
             *" android.hardware.biometrics.face "*) export ONEOS_GUEST_FACE_HAL_CAMERA=0 ;;
         esac
         # NT_GLYPH deliberately stays unchanged: its simulation prevents a
         # tight retry loop even without any physical Glyph light hardware.
-        # The optional Vivo transition worker can retry 30 times and
-        # accesses a Vivo-specific kernel node absent from the A05.
-        export ONEOS_GUEST_VIVO_NRT=0 ONEOS_GUEST_VIVO_BLUR=0
+        # 0.5.103 A05 session: AnimationServer.INSTANCE null caused launcher stalls.
+        # Restore native transitions with a bounded retry policy, not GPU/blur changes.
+        export ONEOS_GUEST_VIVO_NRT=1 ONEOS_GUEST_VIVO_BLUR=0
+        export ONEOS_GUEST_VIVO_NRT_ATTEMPTS=3 ONEOS_GUEST_VIVO_NRT_RETRY=5
+        # Samsung stereo amplifier is absent on the A05; its probe scanned
+        # vendor libraries at a full CPU core during the same session.
         # Keep upstream's proven exclusions of donor-only algorithm daemons
         # and Qualcomm rendering extensions; leave normal HWUI/GLES intact.
         export ONEOS_GUEST_VIVO_EXTRAS=0 ONEOS_GUEST_OEM_NFC=0
@@ -82,6 +85,21 @@ PREPARE_BLOCK = r"""
 # The base image, original host permissions and all HAL binaries stay untouched.
 case "${ONEOS_PROFILE:-}" in
     a05-f|a05-m)
+        # OriginOS 7 PD2609: com.pemPieProcess (com.vivo.pem) continually
+        # crashes on a Samsung kernel. Mask only its verified standalone APK.
+        if [ -f "$ROOTFS/system/framework/vivo-services.jar" ] &&
+           debloat_real_dirs /system/app/PowerEffectManager; then
+            a05_pem="$ROOTFS/system/app/PowerEffectManager"
+            a05_pem_apk="$a05_pem/PowerEffectManager.apk"
+            if [ -f "$a05_pem_apk" ] && [ ! -L "$a05_pem_apk" ] &&
+               [ "$($BB find "$a05_pem" -maxdepth 1 -type f -name '*.apk' | wc -l)" = 1 ] &&
+               $BB unzip -p "$a05_pem_apk" AndroidManifest.xml 2>/dev/null | tr -d '\000' |
+                   grep -aq 'com\.vivo\.pem'; then
+                if $BB mount -t tmpfs -o ro,size=4k,mode=755 tmpfs "$a05_pem"; then
+                    echo "A05 OriginOS: masked crashing donor PowerEffectManager (guest only)"
+                fi
+            fi
+        fi
         # OxygenOS's persistent NfcNci is a confirmed donor-HAL crash loop.
         # Apply the same read-only hide on A05 across other donors, but only
         # to standalone NFC/IR packages, never an APEX or a shared folder.
@@ -194,6 +212,77 @@ esac
 '''
     return replace_once(result, before_services, snapshot + before_services)
 
+
+# These exact components were confirmed from a successful 0.5.103 OriginOS
+# boot. Do not disable the camera app, SystemUI, all wallpaper providers,
+# hardware codec services, or host packages. Android's package monitor
+# falls back to the default wallpaper when its selected service disappears.
+ORIGINOS_START = r"""# A05 OriginOS: bound the optional donor crash loops after guest PMS appears.
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        if [ -f /system/framework/vivo-services.jar ]; then
+            export ONEOS_BB="$BB"
+            "$BB" sh -c '
+                # The host can begin returning while a worker waits. Check
+                # that system_server belongs to this mount namespace each
+                # time before making a Binder package-manager request.
+                guest_ns=$(readlink /proc/self/ns/mnt)
+                guest_pms() {
+                    [ -n "$guest_ns" ] && [ "$guest_ns" != "$(readlink /proc/1/ns/mnt)" ] || return 1
+                    for p in $(pidof system_server); do
+                        [ "$(readlink /proc/$p/ns/mnt 2>/dev/null)" = "$guest_ns" ] || continue
+                        timeout 4 /system/bin/service check package 2>/dev/null | grep -q ": found" && return 0
+                    done
+                    return 1
+                }
+                disable_component() {
+                    guest_pms || return 1
+                    c="$1"
+                    timeout 6 /system/bin/sh /data/oneos_genv.sh /system/bin/pm path "${c%%/*}" 2>/dev/null | grep -q "^package:" || return 1
+                    guest_pms || return 1
+                    r=$(timeout 6 /system/bin/sh /data/oneos_genv.sh /system/bin/pm disable --user 0 "$c" 2>&1)
+                    rc=$?
+                    echo "[A05 OriginOS] $c: rc=$rc $r"
+                    [ "$rc" = 0 ]
+                }
+                n=0
+                until guest_pms; do
+                    n=$((n + 1)); [ "$n" -lt 90 ] || exit 0
+                    sleep 2
+                done
+                # CameraAction uses absent Vivo/GPU-specific classes. Other
+                # camera functions and daemon components remain installed.
+                disable_component com.vivo.daemonService/com.vivo.daemonService.cameraaction.server.CameraActionService
+                # This default video wallpaper repeatedly recreates a
+                # failing c2.mtk.hevc.decoder. Preserve the wallpaper APK,
+                # other static/live providers and user files; disable only
+                # the demonstrated failing service, where stock JPGs exist.
+                if [ -d /system/media/wallpaper/PD2609 ] &&
+                   "$ONEOS_BB" find /system/media/wallpaper/PD2609 -maxdepth 1 -type f -name "*.jpg" | grep -q .; then
+                    disable_component com.vivo.livewallpaper.box/com.vivo.livewallpaper.box.wallpaper.KeyguardSlide
+                else
+                    echo "[A05 OriginOS] stock static wallpaper unavailable; video component left alone"
+                fi
+                # Diagnostics for the next report (not the wallpaper image).
+                guest_pms && timeout 8 /system/bin/sh /data/oneos_genv.sh /system/bin/dumpsys wallpaper |
+                    grep -E "mWallpaperComponent|mNextWallpaperComponent|wallpaperComponent|ImageWallpaper" |
+                    head -n 16
+            ' </dev/null 2>&1 &
+        fi
+        ;;
+esac
+"""
+
+def patch_start(source):
+    old = 'while [ ! -f /data/oneos_nrt_stop ] && [ $n -lt 30 ]; do'
+    new = 'while [ ! -f /data/oneos_nrt_stop ] && [ "$n" -lt "${ONEOS_GUEST_VIVO_NRT_ATTEMPTS:-30}" ]; do'
+    source = replace_once(source, old, new)
+    old = 'n=$((n + 1)); sleep 1\n        done\' </dev/null >> /data/vivo_nrt.log'
+    new = 'n=$((n + 1)); [ "$n" -lt "${ONEOS_GUEST_VIVO_NRT_ATTEMPTS:-30}" ] || break\n            sleep "${ONEOS_GUEST_VIVO_NRT_RETRY:-1}"\n        done\' </dev/null >> /data/vivo_nrt.log'
+    source = replace_once(source, old, new)
+    anchor = "# vivo's setup skipped (guest_prepare.sh hides vivo's setup wizard,"
+    return replace_once(source, anchor, ORIGINOS_START + anchor)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
@@ -201,7 +290,8 @@ def main():
     args = parser.parse_args()
     outputs = []
     for rel, fn in (("switcher/assets/oneos_switch.sh", patch_switch),
-                    ("switcher/assets/guest_prepare.sh", patch_prepare)):
+                    ("switcher/assets/guest_prepare.sh", patch_prepare),
+                    ("switcher/assets/guest_start.sh", patch_start)):
         path = args.root / rel
         outputs.append((path, fn(path.read_text(encoding="utf-8"))))
     for path, content in outputs:

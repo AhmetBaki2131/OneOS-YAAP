@@ -9,9 +9,10 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "oneos_repo_patches"))
-from apply_a05_hardware_policy import patch_switch, patch_prepare
+from apply_a05_hardware_policy import patch_switch, patch_prepare, patch_start, ORIGINOS_START
 SWITCH = patch_switch((ROOT / "OneOS-source/switcher/assets/oneos_switch.sh").read_text())
 PREPARE = patch_prepare((ROOT / "OneOS-source/switcher/assets/guest_prepare.sh").read_text())
+START = patch_start((ROOT / "OneOS-source/switcher/assets/guest_start.sh").read_text())
 PATCH = (ROOT / "oneos_repo_patches/apply_multirom_patches.py").read_text()
 POLICY = SWITCH.split("# A05 hardware policy:", 1)[1].split(
     "# Every ColorOS set", 1
@@ -64,12 +65,15 @@ class HardwarePolicyTest(unittest.TestCase):
                     self.assertIn("android.hardware.sensor.compass", mask)
                     self.assertIn("android.hardware.sensor.barometer", mask)
                     for key in ("BIOMETRICS", "FP_OWN", "NFC_APP", "ESIM_MANAGER", "REVERSE_WIRELESS",
-                                "CHARGING_BRIDGE", "AOD", "PANORAMIC_AOD", "VIVO_NRT", "VIVO_EXTRAS",
+                                "CHARGING_BRIDGE", "AOD", "PANORAMIC_AOD", "DUAL_SPK", "VIVO_EXTRAS",
                                 "HOVER_PROX", "CAM_SENSORS", "WINGCAM", "UNIRENDER", "VIVO_FOLD",
                                 "5G", "DUAL_5G", "ESSENTIAL_KEY", "NT_ESSENTIAL_KEY", "GLYPH",
                                 "FP_SEH_NOLHBM", "FP_TOUCHWATCH", "FP_WAVE", "DOZE", "DOLBY", "SAMSUNG_CAMERA"):
                         self.assertEqual(knobs["ONEOS_GUEST_" + key], "0", key)
                     self.assertNotIn("ONEOS_GUEST_NT_GLYPH", knobs)
+                    self.assertEqual(knobs["ONEOS_GUEST_VIVO_NRT"], "1")
+                    self.assertEqual(knobs["ONEOS_GUEST_VIVO_NRT_ATTEMPTS"], "3")
+                    self.assertEqual(knobs["ONEOS_GUEST_VIVO_NRT_RETRY"], "5")
                     self.assertEqual(knobs["ONEOS_GUEST_FACE_HAL_CAMERA"], "0")
                     self.assertEqual(knobs["ONEOS_GUEST_FORM"], "phone")
                     self.assertEqual(knobs["ONEOS_GUEST_FOLD"], "off")
@@ -120,16 +124,20 @@ class HardwarePolicyTest(unittest.TestCase):
             nfc = guest / "system/priv-app/NfcNci"
             camera = guest / "system/priv-app/Camera"
             ir = guest / "product/app/MiRemote"
-            for folder in (perms, nfc, camera, ir, d / "stage/tmp"):
+            pem = guest / "system/app/PowerEffectManager"
+            framework = guest / "system/framework"
+            for folder in (perms, nfc, camera, ir, pem, framework, d / "stage/tmp"):
                 folder.mkdir(parents=True)
             for f in (nfc / "NfcNci.apk", camera / "Camera.apk", ir / "MiRemote.apk"):
                 f.write_text("fixture")
+            (pem / "PowerEffectManager.apk").write_text("fixture")
+            (framework / "vivo-services.jar").write_text("fixture")
             (perms / "platform.xml").write_text("<permissions/>")
             bb = d / "bb"
             bb.write_text("""#!/bin/sh
 case "$1" in
 find) shift; exec find "$@" ;;
-unzip) case "$3" in *NfcNci.apk) echo com.android.nfc ;; *MiRemote.apk) echo com.duokan.phone.remotecontroller ;; esac ;;
+unzip) case "$3" in *NfcNci.apk) echo com.android.nfc ;; *MiRemote.apk) echo com.duokan.phone.remotecontroller ;; *PowerEffectManager.apk) echo com.vivo.pem ;; esac ;;
 chcon) exit 0 ;;
 mount) if [ "$2" = --bind ]; then cp "$3" "$4"; else echo "hide:$7" >> "$CALLS"; fi ;;
 *) exit 1 ;;
@@ -147,9 +155,70 @@ esac
             self.assertTrue(all(item.tag == "unavailable-feature" for item in xml.getroot()))
             self.assertIn("hid standalone unsupported NFC/IR package /system/priv-app/NfcNci", output)
             self.assertIn("hid standalone unsupported NFC/IR package /product/app/MiRemote", output)
+            self.assertIn("masked crashing donor PowerEffectManager", output)
             self.assertNotIn("Camera", output)
             self.assertEqual((perms / "platform.xml").read_text(), "<permissions/>")
             self.assertEqual((camera / "Camera.apk").read_text(), "fixture")
+
+    def test_start_syntax_and_nrt_limit(self):
+        subprocess.run(["bash", "-n"], input=START, text=True, check=True)
+        worker = START.split('while [ ! -f /data/oneos_nrt_stop ]', 1)[1].split("done' </dev/null >> /data/vivo_nrt.log", 1)[0]
+        self.assertIn('ONEOS_GUEST_VIVO_NRT_ATTEMPTS:-30', worker)
+        self.assertIn('ONEOS_GUEST_VIVO_NRT_RETRY:-1', worker)
+        # Run the actual loop without touching /data or launching Android.
+        loop = ('while [ ! -f /data/oneos_nrt_stop ]' + worker + 'done').replace(
+            '/data/oneos_nrt_stop', '/nonexistent-oneos-test'
+        ).replace('$ONEOS_BB setuidgid system /system/bin/vivonrtservice', 'echo ATTEMPT').replace(
+            'sleep "${ONEOS_GUEST_VIVO_NRT_RETRY:-1}"', ':')
+        out = subprocess.run(["sh", "-c", "n=0; " + loop], text=True,
+            env=dict(os.environ, ONEOS_GUEST_VIVO_NRT_ATTEMPTS="3"), capture_output=True, check=True).stdout
+        self.assertEqual(out.count("ATTEMPT"), 3)
+
+    def test_originos_worker_namespace_and_scope(self):
+        # Extract the exact child worker, with fake readlink/timeout/pm.
+        worker = ORIGINOS_START.split("\"$BB\" sh -c '", 1)[1].split("\n            ' </dev/null", 1)[0]
+        with tempfile.TemporaryDirectory() as d:
+            image = Path(d) / "stock"
+            image.mkdir()
+            (image / "default.jpg").write_text("fixture")
+            worker = worker.replace("/system/media/wallpaper/PD2609", str(image)).replace(
+                '[ "$n" -lt 90 ]', '[ "$n" -lt 2 ]').replace('sleep 2', ':')
+            fake = r"""
+readlink() {
+  case "$1" in /proc/self/ns/mnt) echo guest ;; /proc/1/ns/mnt) echo host ;; /proc/42/ns/mnt) echo "$SERVER_NS" ;; esac
+}
+pidof() { echo 42; }
+timeout() {
+  case "$*" in
+    *"service check package"*) echo "Service package: found" ;;
+    *"pm path"*) echo "package:/fixture.apk" ;;
+    *"pm disable --user 0"*) echo "DISABLED ${!#}" ;;
+    *"dumpsys wallpaper"*) echo "mWallpaperComponent=ImageWallpaper" ;;
+  esac
+}
+"""
+            # bash provides ${!#}; the production worker itself is POSIX sh.
+            bb = Path(d) / "bb"
+            bb.write_text('#!/bin/sh\nexec "$@"\n')
+            bb.chmod(0o755)
+            for ns in ("guest", "host"):
+                result = subprocess.run(["bash", "-c", fake + worker], text=True,
+                    env=dict(os.environ, SERVER_NS=ns, ONEOS_BB=str(bb)),
+                    capture_output=True, check=True).stdout
+                self.assertEqual(result.count("DISABLED"), 2 if ns == "guest" else 0)
+                if ns == "guest":
+                    self.assertIn("CameraActionService", result)
+                    self.assertIn("KeyguardSlide", result)
+                    self.assertNotIn("com.android.systemui", result)
+            (image / "default.jpg").unlink()
+            result = subprocess.run(["bash", "-c", fake + worker], text=True,
+                env=dict(os.environ, SERVER_NS="guest", ONEOS_BB=str(bb)),
+                capture_output=True, check=True).stdout
+            self.assertEqual(result.count("DISABLED"), 1)
+            self.assertIn("static wallpaper unavailable", result)
+            self.assertNotIn("pm clear", ORIGINOS_START)
+            self.assertNotIn("rm -", ORIGINOS_START)
+            self.assertNotIn("pm uninstall", ORIGINOS_START)
 
     def test_no_destructive_package_uninstall(self):
         self.assertNotIn("pm uninstall --user 0", PATCH)
