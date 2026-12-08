@@ -229,6 +229,11 @@ def transform(root):
          '                    else -> "The verified patch files could not be prepared."\n'
          '                }, FixAction.SEND_REPORT, defaultLabel(FixAction.SEND_REPORT))\n'
          '            else -> PlainMessage("Couldn\'t switch", "Something didn\'t check out.')
+    # The fork adds two explicit A05 regional profiles. Keep the inherited
+    # independent phone-count assertion in sync, rather than skipping PlainTest.
+    edit(plain_test,
+         '"OneOS works on 72 Galaxy phones and tablets so far:',
+         '"OneOS works on 74 Galaxy phones and tablets so far:')
     edit(plain_test,'        // The started switch\'s own refusal, passed on by root since 0.4.96.',
          '        val policy = r("A05 policy: stock replay rejected at runner (exit 1); host Android remains running")\n'
          '        assertEquals("A05 compatibility patch failed", policy.title)\n'
