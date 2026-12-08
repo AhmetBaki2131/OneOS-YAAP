@@ -32,7 +32,7 @@ dep a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26 com/google/
 dep 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7 com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar "$MAVEN"
 CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
 javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java"
-javac --release 11 -cp "$CP" -d "$WORK/tool" "$HERE/OneOSA05PolicyReplay.java"
+javac --release 11 -cp "$CP" -d "$WORK/tool" "$HERE/OneOSA05PolicyReplay.java" "$HERE/OneOSExt4Framework.java"
 "$SDK/build-tools/36.0.0/d8" --min-api 35 --output "$WORK/dex" $(find "$WORK/tool" -name '*.class' | sort) "$WORK"/deps/*.jar
 FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
 while read -r set_id typ original base delta patch bucket; do
@@ -101,9 +101,21 @@ with zipfile.ZipFile(w/"tool.jar","a",compression=zipfile.ZIP_DEFLATED,compressl
 ZIP
 "$SDK/build-tools/36.0.0/zipalign" -f 4 "$WORK/tool.jar" "$OUT"
 test "$(stat -c %s "$OUT")" -lt 268435456
-# Also exercise the exact stock-only mode that the phone executes.
+# Also exercise the exact stock-only mode and mount-free raw-image path that the phone executes.
 mkdir "$WORK/framework-only"
-java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$OUT" pixelos "$WORK/pixelos/framework.jar" "$WORK/pixelos/services.jar" "$WORK/framework-only" framework-only
+java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$OUT" x9u-in-1105-sultra "$WORK/x9u-in-1105-sultra/framework.jar" "$WORK/x9u-in-1105-sultra/services.jar" "$WORK/framework-only" framework-only
 "$SDK/build-tools/36.0.0/zipalign" -c 4 "$WORK/framework-only/framework.jar"
 test ! -e "$WORK/framework-only/services.jar"
-echo "PASS: prebuilt services and signed stock-only runner; all three fixture replays audited; ART device test pending"
+# The runner must extract exactly the stock framework from an actual ext4 image.
+mkdir -p "$WORK/fixture/system/framework" "$WORK/image-output"
+cp "$WORK/x9u-in-1105-sultra/framework.jar" "$WORK/fixture/system/framework/framework.jar"
+truncate -s 256M "$WORK/system.raw"
+mke2fs -q -F -t ext4 -b 4096 -d "$WORK/fixture" "$WORK/system.raw"
+before=$(sha256sum "$WORK/system.raw")
+java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$OUT" x9u-in-1105-sultra "$WORK/system.raw" "$WORK/x9u-in-1105-sultra/services.jar" "$WORK/image-output" image-framework-only
+test "$before" = "$(sha256sum "$WORK/system.raw")"
+test "$(cat "$WORK/image-output/stock.sha")" = "$(sha256sum "$WORK/x9u-in-1105-sultra/framework.jar" | cut -d' ' -f1)"
+cmp "$WORK/image-output/framework.jar" "$WORK/framework-only/framework.jar"
+test ! -e "$WORK/image-output/stock-framework.jar"
+echo "PASS: prebuilt services and mount-free stock-only runner; three fixture replays and raw ext4 extraction audited; ART device test pending"
+

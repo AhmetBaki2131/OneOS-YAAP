@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wire the prebuilt guarded services and stock-only replay utility into A05 AOSP preflight."""
+"""Wire the prebuilt guarded services and mount-free stock-only replay utility into A05 AOSP preflight."""
 from pathlib import Path
 import argparse
 
@@ -44,70 +44,20 @@ a05-f|a05-m)
             for a05_old in "$STAGE"/tmp/a05-policy.*; do
                 [ -d "$a05_old" ] && [ ! -L "$a05_old" ] && root_only "$a05_old" || continue
                 awk -v p="$a05_old" '$5 == p || index($5,p "/") == 1 { f=1 } END { exit !f }' /proc/self/mountinfo && continue
-                rm -f "$a05_old"/framework.jar "$a05_old"/services.jar "$a05_old"/framework.base.dex "$a05_old"/framework.patch.dex "$a05_old"/services.base.dex "$a05_old"/services.patch.dex "$a05_old"/preimage.dex "$a05_old"/rebuilt.dex "$a05_old"/stock.sha "$a05_old"/replay.step "$a05_old"/runner.dex "$a05_old"/services.sha256
+                rm -f "$a05_old"/framework.jar "$a05_old"/services.jar "$a05_old"/framework.base.dex "$a05_old"/framework.patch.dex "$a05_old"/services.base.dex "$a05_old"/services.patch.dex "$a05_old"/preimage.dex "$a05_old"/rebuilt.dex "$a05_old"/stock.sha "$a05_old"/replay.step "$a05_old"/runner.dex "$a05_old"/services.sha256 "$a05_old"/stock-framework.jar
                 rmdir "$a05_old"/image "$a05_old" 2>/dev/null || true
             done
             A05_RUNTIME_POLICY_DIR=$("$BB" mktemp -d "$STAGE/tmp/a05-policy.XXXXXX") ||
                 refuse "A05 policy: could not create work folder"
             chmod 700 "$A05_RUNTIME_POLICY_DIR" || refuse "A05 policy: unsafe work folder"
-            # A private mount namespace prevents temporary image mounts from
-            # reaching the live Android. The image is attached read-only and
-            # mounted without journal recovery. Detach on every exit.
-            printf '%s\n' namespace > "$A05_RUNTIME_POLICY_DIR/replay.step"
-            "$BB" unshare -m "$BB" sh -s -- "$BB" "$STAGE" "$A05_RUNTIME_POLICY_DIR" "$a05_set" <<'A05POLICY'
+            # The signed raw image is verified above. Read it as a normal
+            # file, without kernel loop nodes, mount permissions or journal
+            # replay. This is safe while the host is still fully running.
+            printf '%s\n' extract > "$A05_RUNTIME_POLICY_DIR/replay.step"
+            "$BB" sh -s -- "$BB" "$STAGE" "$A05_RUNTIME_POLICY_DIR" "$a05_set" <<'A05POLICY'
 set -eu
 bb=$1; stage=$2; work=$3; set_id=$4
 checkpoint() { printf '%s\n' "$1" > "$work/replay.step"; echo "A05 policy: $1 ($set_id)"; }
-loop=''
-attached=0
-mounted=0
-cleanup() {
-    if [ "$mounted" = 1 ]; then "$bb" umount "$work/image" 2>/dev/null || true; fi
-    if [ "$attached" = 1 ]; then "$bb" losetup -d "$loop" 2>/dev/null || true; fi
-    rmdir "$work/image" 2>/dev/null || true
-}
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
-"$bb" mount --make-rprivate /
-mkdir "$work/image"
-checkpoint loop-device
-loop=$("$bb" losetup -f) || loop=''
-# Some Android versions expose loop devices only under /dev/block.
-case "$loop" in
-    /dev/loop[0-9]*) [ -b "$loop" ] || loop="/dev/block/${loop##*/}" ;;
-esac
-if [ -b "$loop" ] && "$bb" losetup -r "$loop" "$stage/system.raw"; then
-    attached=1
-else
-    # Use only existing unbound loop nodes. The kernel rejects a racing
-    # attachment, and cleanup detaches only a loop successfully attached here.
-    for candidate in /dev/block/loop[0-9]*; do
-        [ -b "$candidate" ] || continue
-        n=${candidate##*/loop}; case "$n" in *[!0-9]*|'') continue ;; esac
-        [ -e "/sys/class/block/${candidate##*/}/loop/backing_file" ] && continue
-        if "$bb" losetup -r "$candidate" "$stage/system.raw"; then
-            loop=$candidate; attached=1; break
-        fi
-    done
-fi
-[ "$attached" = 1 ] || exit 3
-# Device node names can differ from the kernel's loop name.
-devno=$(stat -L -c '%t %T' "$loop") || exit 3
-set -- $devno
-[ "$#" = 2 ] || exit 3
-[ "$(cat "/sys/dev/block/$(printf '%d:%d' "0x$1" "0x$2")/ro" 2>/dev/null)" = 1 ] || exit 3
-checkpoint image-mount
-"$bb" mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$loop" "$work/image"
-mounted=1
-# Only accept real directories and a regular stock JAR.
-checkpoint stock-framework
-fw="$work/image/system/framework/framework.jar"
-[ -d "$work/image/system" ] && [ ! -L "$work/image/system" ] &&
-    [ -d "$work/image/system/framework" ] && [ ! -L "$work/image/system/framework" ] &&
-    [ -f "$fw" ] && [ ! -L "$fw" ] || exit 3
-"$bb" sha256sum "$fw" | cut -d' ' -f1 > "$work/stock.sha"
-# A fixed heap and timeout bound this offline rewrite while Android is up.
-# No code from the guest archive is ever executed.
 checkpoint extract
 "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" classes.dex > "$work/runner.dex"
 [ -s "$work/runner.dex" ] || exit 3
@@ -116,21 +66,13 @@ chmod 444 "$work/runner.dex"
 "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" "ready/$set_id/services.sha256" > "$work/services.sha256"
 awk 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == "services.jar" { ok=1 } END { exit !ok || NR != 1 }' "$work/services.sha256"
 (cd "$work" && "$bb" sha256sum -c services.sha256)
-checkpoint runner
+checkpoint runtime-start
 [ -x /system/bin/app_process64 ] || exit 3
-CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx512m -Djava.io.tmpdir="$work" /system/bin OneOSA05PolicyReplay "$stage/OneOSA05PolicyReplay.jar" "$set_id" "$fw" "$stage/services_patched.jar" "$work" framework-only
+CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx512m -Djava.io.tmpdir="$work" /system/bin OneOSA05PolicyReplay "$stage/OneOSA05PolicyReplay.jar" "$set_id" "$stage/system.raw" "$stage/services_patched.jar" "$work" image-framework-only
 rm -f "$work/runner.dex"
 checkpoint outputs
-[ -s "$work/framework.jar" ] && [ -s "$work/services.jar" ] || exit 3
+[ -s "$work/framework.jar" ] && [ -s "$work/services.jar" ] && [ -s "$work/stock.sha" ] || exit 3
 chmod 444 "$work/framework.jar" "$work/services.jar" "$work/stock.sha"
-# Explicit success-path cleanup; a failure prevents the switch.
-checkpoint cleanup
-"$bb" umount "$work/image"
-mounted=0
-"$bb" losetup -d "$loop"
-attached=0
-loop=''
-rmdir "$work/image"
 checkpoint complete
 A05POLICY
             a05_rc=$?
@@ -222,9 +164,9 @@ def transform(root):
          '                    "host abi differs" in p -> "This Android build needs a different patch."\n'
          '                    "at namespace" in p -> "The private preparation environment could not start."\n'
          '                    "at loop-device" in p || "at image-mount" in p -> "The ROM image could not be read."\n'
-         '                    "at stock-framework" in p -> "The original ROM framework could not be read."\n'
+         '                    "at stock-framework" in p || "at image-read" in p -> "The original ROM framework could not be read."\n'
          '                    "at extract" in p -> "Extracting the verified patch files failed."\n'
-         '                    "at runner" in p -> "The ROM framework patch could not run."\n'
+         '                    "at runner" in p || "at runtime-start" in p -> "The ROM framework patch could not run."\n'
          '                    "at outputs" in p || "at cleanup" in p -> "The prepared patch could not be verified."\n'
          '                    else -> "The verified patch files could not be prepared."\n'
          '                }, FixAction.SEND_REPORT, defaultLabel(FixAction.SEND_REPORT))\n'
@@ -255,3 +197,4 @@ if __name__=="__main__":
     for path,source in transform(a.root).items():
         if not a.check:path.write_text(source)
         print("CHECK" if a.check else "PATCH",path)
+

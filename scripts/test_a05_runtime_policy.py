@@ -1,6 +1,10 @@
 import importlib.util
 from pathlib import Path
 import subprocess
+import shutil
+import struct
+import tempfile
+import os
 import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -12,9 +16,10 @@ class RuntimePolicyTests(unittest.TestCase):
     def test_preflight_read_only(self):
         b=runtime.BLOCK
         for x in ["a05-f|a05-m","x9u-in-1105-sultra nothing-a pixelos","= 37",runtime.HOST_F,runtime.HOST_S,runtime.HOST_C,
-                  'unshare -m','--make-rprivate /','losetup -r','ro,noload,nodev,nosuid,noexec','/sys/dev/block/','-Xmx512m','timeout -s TERM 180']:
+                  'image-framework-only','"$stage/system.raw"','-Xmx512m','timeout -s TERM 180']:
             self.assertIn(x,b)
-        self.assertLess(b.index('losetup -r'),b.index('attached=1'))
+        for forbidden in ("losetup -r", "unshare -m", "mount -t", "setenforce", "mknod"):
+            self.assertNotIn(forbidden,b)
         self.assertNotIn('imsservice.apk', b)
         self.assertNotIn('chcon', b)
         self.assertIn('ready/$set_id/services.jar', b)
@@ -23,9 +28,16 @@ class RuntimePolicyTests(unittest.TestCase):
         self.assertIn('framework-only', b)
         self.assertIn('app_process64', b)
         self.assertIn('"$a05_step" = complete', b)
-        for step in ['loop-device','image-mount','stock-framework','extract','runner','outputs','cleanup','complete']:
+        for step in ['extract','runtime-start','outputs','complete']:
             self.assertIn('checkpoint '+step, b)
-        self.assertIn('if [ "$attached" = 1 ]; then', b)
+        reader=(ROOT/"scripts"/"OneOSExt4Framework.java").read_text()
+        replay=(ROOT/"scripts"/"OneOSA05PolicyReplay.java").read_text()
+        self.assertIn('new RandomAccessFile(src,"r")',reader)
+        self.assertIn('StandardOpenOption.CREATE_NEW',reader)
+        self.assertIn('image.extract(stock)',replay)
+        self.assertIn('image-read',replay)
+        self.assertIn('stock.sha',replay)
+        self.assertIn('Files.delete(stock)',replay)
         self.assertLess(b.index('a05_rc=$?'),b.index('A05_RUNTIME_POLICY_READY=1'))
         self.assertIn('host Android remains running',b)
         subprocess.run(["bash","-n"],input=b,text=True,check=True)
@@ -44,4 +56,93 @@ class RuntimePolicyTests(unittest.TestCase):
             self.assertEqual(len(r),7)
             for h in r[2:6]: self.assertRegex(h,r"^[0-9a-f]{64}$")
             self.assertEqual(r[6],"sets-2" if r[0] in ("x9u-in-1105-sultra","pixelos") and r[1]=="services" else "sets-1")
+class Ext4ReaderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.java=shutil.which("java")
+        cls.javac=shutil.which("javac")
+        if not cls.java or not cls.javac:
+            raise unittest.SkipTest("JDK missing")
+        cls.tmp=tempfile.TemporaryDirectory()
+        cls.classes=Path(cls.tmp.name)
+        subprocess.run([cls.javac,"--release","11","-d",str(cls.classes),
+                        str(ROOT/"scripts"/"OneOSExt4Framework.java")],check=True)
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+    def fixture(self, block=4096, mode=0x81a4, sparse=False, bad_feature=False):
+        img=bytearray(block*64)
+        def put(off,fmt,*v):struct.pack_into("<"+fmt,img,off,*v)
+        first=int(block==1024)
+        s=1024
+        put(s,"II",64,64)
+        put(s+20,"II",first,block.bit_length()-11)
+        put(s+32,"I",64)
+        put(s+40,"I",64)
+        put(s+56,"H",0xef53)
+        put(s+88,"H",256)
+        put(s+96,"I",0x2c2|(0x10 if bad_feature else 0))
+        put(s+254,"H",64)
+        put((first+1)*block+8,"I",4)
+        # Inode table starts at block 4, all inodes fit within the image.
+        def node(ino,typ,size,phys,depth=0):
+            o=4*block+(ino-1)*256
+            put(o,"H",typ);put(o+4,"I",size);put(o+26,"H",1)
+            put(o+32,"I",0x80000)
+            put(o+40,"HHHHI",0xf30a,1,4,depth,0)
+            if depth:put(o+52,"IIHH",0,phys,0,0)
+            else:put(o+52,"IHHI",0,1,0,phys)
+        def directory(b,entries):
+            p=b*block
+            for idx,(ino,name) in enumerate(entries):
+                name=name.encode()
+                rec=block-(p-b*block) if idx==len(entries)-1 else ((8+len(name)+3)//4)*4
+                put(p,"IHBB",ino,rec,len(name),2)
+                img[p+8:p+8+len(name)]=name;p+=rec
+        node(2,0x41ed,block,24);node(3,0x41ed,block,25);node(4,0x41ed,block,26)
+        directory(24,[(2,"."),(2,".."),(3,"system")])
+        directory(25,[(3,"."),(2,".."),(4,"framework")])
+        directory(26,[(4,"."),(3,".."),(5,"framework.jar")])
+        want=bytes((i%251 for i in range(block+123)))
+        node(5,mode,len(want),27,1)
+        put(27*block,"HHHHI",0xf30a,2,(block-12)//12,0,0)
+        put(27*block+12,"IHHI",0,1,0,29)
+        put(27*block+24,"IHHI",2 if sparse else 1,1,0,31)
+        img[29*block:30*block]=want[:block]
+        img[31*block:31*block+123]=want[block:]
+        return bytes(img),want
+    def run_reader(self,image,expected=None):
+        with tempfile.TemporaryDirectory() as d:
+            src=Path(d)/"system.raw";dst=Path(d)/"stock.jar"
+            src.write_bytes(image)
+            r=subprocess.run([self.java,"-cp",str(self.classes),"OneOSExt4Framework",str(src),str(dst)],
+                            stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            self.assertEqual(src.read_bytes(),image,"raw image changed")
+            if expected is None:
+                self.assertNotEqual(r.returncode,0,r.stderr)
+                self.assertFalse(dst.exists(),"invalid image emitted output")
+            else:
+                self.assertEqual(r.returncode,0,r.stderr)
+                self.assertEqual(dst.read_bytes(),expected)
+    def test_fragmented_extent_tree(self):
+        for size in (1024,4096,16384):
+            with self.subTest(block=size):
+                self.run_reader(*self.fixture(block=size))
+    def test_reject_invalid_image(self):
+        self.run_reader(b"not ext4")
+        for opts in ({"mode":0xa1ff},{"sparse":True},{"bad_feature":True}):
+            self.run_reader(self.fixture(**opts)[0])
+    def test_real_ext4(self):
+        mk=shutil.which("mke2fs")
+        if not mk:self.skipTest("mke2fs missing locally; CI exercises real ext4")
+        with tempfile.TemporaryDirectory() as d:
+            d=Path(d);root=d/"root";fw=root/"system"/"framework"
+            fw.mkdir(parents=True)
+            want=os.urandom(150000);(fw/"framework.jar").write_bytes(want)
+            for size in (1024,4096):
+                src=d/"system.raw"
+                with src.open("wb") as f:f.truncate(16*1024*1024)
+                subprocess.run([mk,"-q","-F","-t","ext4","-b",str(size),"-d",str(root),str(src)],check=True)
+                self.run_reader(src.read_bytes(),want)
 if __name__=="__main__":unittest.main()
+

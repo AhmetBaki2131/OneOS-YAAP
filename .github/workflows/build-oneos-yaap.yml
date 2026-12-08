@@ -358,7 +358,7 @@ jobs:
           Guards and the permanent OneOS signing certificate retained. Static checks only; device boot and UI crash fix not yet verified.
           HyperOS 4 Global (hyper-hk): fixes the captured ConnectivityService missing AllowedTransportsCallback and notifyDenylistChanged ABI using a separate exact class-level bridge. A05F/M only when all host ABI hashes match; no graphics changes and no host APEX replacement. Original Xiaomi and OneOS guards audited; real boots not verified.
           HyperOS China (hyper-f8u): separately pinned framework and service replay, with all original unrelated Xiaomi guards unchanged and the same three host ABI checks. No live boot verification.
-          ColorOS, Nothing OS and PixelOS: experimental exact-preimage replay from each selected guest's stock framework on the reviewed A05 AOSP host ABI. The audited guarded services JARs are prebuilt in the signed APK bundle; the original guest framework alone is replayed in a read-only private mount so no Samsung camera adaptation is imported onto AOSP. The single read-only DEX runner, bounded time and explicit preparation checkpoints precede shutdown. Logs show READY, APPLIED, SKIPPED or the failed checkpoint. Offline fixture audits only; real phone boots remain unverified.
+          ColorOS, Nothing OS and PixelOS: experimental exact-preimage replay from each selected guest's stock framework on the reviewed A05 AOSP host ABI. The audited guarded services JARs are prebuilt in the signed APK bundle; the original guest framework is read directly from the verified raw ext4 image without privileged loop devices or temporary mounts, then replayed so no Samsung camera adaptation is imported onto AOSP. The single read-only DEX runner, bounded time and explicit preparation checkpoints precede shutdown. Logs show READY, APPLIED, SKIPPED or the failed checkpoint. Offline fixture and ext4 extraction audits only; real phone boots remain unverified.
           Only for the exact audited host/guest hashes. OriginOS is still A05F-only. Not a stable update."
           gh release create "$TAG" "$REL/"*.apk "$REL/SHA256SUMS.txt" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
@@ -368,3 +368,4 @@ jobs:
         if: always()
         run: |
           rm -rf "$HOME/.oneos-release"
+

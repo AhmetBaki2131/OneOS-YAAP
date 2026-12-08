@@ -135,11 +135,22 @@ public final class OneOSA05PolicyReplay {
         System.out.println("A05 policy: "+original.getName()+" -> "+output.getName()+" "+sha(output));
     }
     public static void main(String[] a)throws Exception{
-        need(a.length==5 || (a.length==6 && a[5].equals("framework-only")),"bundle.jar set stock-framework.jar guarded-services.jar new-directory [framework-only]");
+        need(a.length==5 || (a.length==6 && (a[5].equals("framework-only") || a[5].equals("image-framework-only"))),"bundle.jar set stock-framework.jar (or system.raw) guarded-services.jar new-directory [framework-only|image-framework-only]");
         String set=a[1];need(SERVICE_PINS.containsKey(set),"unsupported ROM set");
         var fw=new File(a[2]);var sv=new File(a[3]);var out=Path.of(a[4]);
         need(Files.isDirectory(out)&&!Files.isSymbolicLink(out),"output directory is not private");
         need(sha(sv).equals(SERVICE_PINS.get(set)),"guarded service hash mismatch");
+        boolean fromImage=a.length==6 && a[5].equals("image-framework-only");
+        Path stock=out.resolve("stock-framework.jar");
+        if(fromImage){
+            Files.writeString(out.resolve("replay.step"),"image-read\n");
+            System.out.println("A05 policy: image-read ("+set+")");
+            try(var image=new OneOSExt4Framework(fw)){image.extract(stock);}
+            fw=stock.toFile();
+            Files.writeString(out.resolve("stock.sha"),sha(fw)+"\n",StandardOpenOption.CREATE_NEW);
+            Files.writeString(out.resolve("replay.step"),"runner\n");
+            System.out.println("A05 policy: runner ("+set+")");
+        }
         try(var bundle=new ZipFile(a[0])){
             for(String type:a.length==6?List.of("framework"):List.of("framework","services")){
                 var b=out.resolve(type+".base.dex");var p=out.resolve(type+".patch.dex");
@@ -150,6 +161,8 @@ public final class OneOSA05PolicyReplay {
                 Files.delete(b);Files.delete(p);
             }
         }
+        if(fromImage)Files.delete(stock);
         System.out.println("PASS: exact preimages verified; no unrelated class IDs removed. ART boot not tested.");
     }
 }
+
