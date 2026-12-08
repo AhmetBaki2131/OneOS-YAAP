@@ -12,6 +12,7 @@ BLOCK = r'''# A05: reconstruct a network-policy-only bridge from the guest's OWN
 # input files are already covered by the signed stage checks above.
 # No host service stops, changes to partitions or writable image mounts.
 A05_RUNTIME_POLICY_READY=0
+A05_RUNTIME_POLICY_SET=''
 A05_RUNTIME_POLICY_DIR=''
 A05_RUNTIME_STOCK_SHA=''
 A05_RUNTIME_FRAMEWORK_SHA=''
@@ -42,6 +43,10 @@ a05-f|a05-m)
                     refuse "A05 policy: missing verified One UI 9.5 LifeGuard; prepare again"
                 [ "$(a05_sha "$STAGE/framework_patched.jar")" = 6e1fd904e961bc3d93b6b7890d20c7ca287dfbec9858de2217104b1dc586fbab ] ||
                     refuse "A05 policy: unreviewed One UI 9.5 framework guard"
+                a05_sv_guard=$(awk '$2=="services_patched.jar" {print $1}' "$STAGE/guards.txt")
+                [ "${#a05_sv_guard}" = 64 ] &&
+                    [ "$(a05_sha "$STAGE/services_patched.jar")" = "$a05_sv_guard" ] ||
+                    refuse "A05 policy: staged service guard mismatch"
             fi
             # Stages from an older app cannot run an unlisted helper.
             awk '$2 == "OneOSA05PolicyReplay.jar" { f=1 } END { exit !f }' "$SUMS" ||
@@ -55,7 +60,7 @@ a05-f|a05-m)
             for a05_old in "$STAGE"/tmp/a05-policy.*; do
                 [ -d "$a05_old" ] && [ ! -L "$a05_old" ] && root_only "$a05_old" || continue
                 awk -v p="$a05_old" '$5 == p || index($5,p "/") == 1 { f=1 } END { exit !f }' /proc/self/mountinfo && continue
-                rm -f "$a05_old"/framework.jar "$a05_old"/services.jar "$a05_old"/framework.base.dex "$a05_old"/framework.patch.dex "$a05_old"/services.base.dex "$a05_old"/services.patch.dex "$a05_old"/preimage.dex "$a05_old"/rebuilt.dex "$a05_old"/stock.sha "$a05_old"/replay.step "$a05_old"/runner.dex "$a05_old"/services.sha256 "$a05_old"/framework.sha256 "$a05_old"/stock-framework.jar
+                rm -f "$a05_old"/framework.jar "$a05_old"/services.jar "$a05_old"/framework.base.dex "$a05_old"/framework.patch.dex "$a05_old"/services.base.dex "$a05_old"/services.patch.dex "$a05_old"/preimage.dex "$a05_old"/rebuilt.dex "$a05_old"/stock.sha "$a05_old"/replay.step "$a05_old"/runner.dex "$a05_old"/services.sha256 "$a05_old"/framework.sha256 "$a05_old"/stock-framework.jar "$a05_old"/libcamera_client.so "$a05_old"/libcameracompatbilityinfo.so
                 rmdir "$a05_old"/image "$a05_old" 2>/dev/null || true
             done
             A05_RUNTIME_POLICY_DIR=$("$BB" mktemp -d "$STAGE/tmp/a05-policy.XXXXXX") ||
@@ -76,15 +81,22 @@ if [ "$set_id" = oneui95 ]; then
     "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" ready/oneui95/framework.sha256 > "$work/framework.sha256"
     awk 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == "framework.jar" { ok=1 } END { exit !ok || NR != 1 }' "$work/framework.sha256"
     (cd "$work" && "$bb" sha256sum -c framework.sha256)
+    for name in libcamera_client.so libcameracompatbilityinfo.so; do
+        "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" "ready/oneui95/$name" > "$work/$name"
+    done
+    (cd "$work" && printf '%s\n'         '093216e748eb55f47442ee8a5f909f1b7546eac938e2904a57d7b6811ba7bde1  libcamera_client.so'         '720014ae5f57472b16183a563e1761798df3369a9dabe48a834158a5e2a9ce40  libcameracompatbilityinfo.so' | "$bb" sha256sum -c -)
+    chmod 444 "$work/libcamera_client.so" "$work/libcameracompatbilityinfo.so"
 else
     "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" classes.dex > "$work/runner.dex"
 fi
 [ -s "$work/runner.dex" ] || exit 3
 chmod 444 "$work/runner.dex"
-"$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" "ready/$set_id/services.jar" > "$work/services.jar"
-"$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" "ready/$set_id/services.sha256" > "$work/services.sha256"
-awk 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == "services.jar" { ok=1 } END { exit !ok || NR != 1 }' "$work/services.sha256"
-(cd "$work" && "$bb" sha256sum -c services.sha256)
+if [ "$set_id" != oneui95 ]; then
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" "ready/$set_id/services.jar" > "$work/services.jar"
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" "ready/$set_id/services.sha256" > "$work/services.sha256"
+    awk 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == "services.jar" { ok=1 } END { exit !ok || NR != 1 }' "$work/services.sha256"
+    (cd "$work" && "$bb" sha256sum -c services.sha256)
+fi
 checkpoint runtime-start
 [ -x /system/bin/app_process64 ] || exit 3
 if [ "$set_id" = oneui95 ]; then
@@ -109,6 +121,7 @@ A05POLICY
                 case "$a05_hash" in *[!0-9a-f]*|'') refuse "A05 policy: invalid replay digest" ;; esac
                 [ "${#a05_hash}" = 64 ] || refuse "A05 policy: incomplete replay"
             done
+            A05_RUNTIME_POLICY_SET=$a05_set
             A05_RUNTIME_POLICY_READY=1
             echo "A05 policy: READY ($a05_set) verified framework and guarded services ready before host stop"
         else
@@ -118,7 +131,7 @@ A05POLICY
     fi
     ;;
 esac
-export A05_RUNTIME_POLICY_READY A05_RUNTIME_POLICY_DIR A05_RUNTIME_STOCK_SHA A05_RUNTIME_FRAMEWORK_SHA A05_RUNTIME_SERVICES_SHA
+export A05_RUNTIME_POLICY_READY A05_RUNTIME_POLICY_SET A05_RUNTIME_POLICY_DIR A05_RUNTIME_STOCK_SHA A05_RUNTIME_FRAMEWORK_SHA A05_RUNTIME_SERVICES_SHA
 
 '''.replace("@HF@",HOST_F).replace("@HS@",HOST_S).replace("@HC@",HOST_C)
 
@@ -216,6 +229,27 @@ case "${ONEOS_PROFILE:-}" in
         fi ;;
 esac
 # One UI guests: One UI's carrier configuration''')
+    edit(prepare, '# 0.5.45 (Tab S9 FE+', '''# Exact A05 camera ABI; generic Samsung camera libraries are intentionally
+# not mounted by the custom-host path. These two reviewed files are.
+if [ "${A05_RUNTIME_POLICY_READY:-0}" = 1 ] && [ "${A05_RUNTIME_POLICY_SET:-}" = oneui95 ]; then
+    for cam in libcamera_client.so libcameracompatbilityinfo.so; do
+        case "$cam" in
+            libcamera_client.so) expect=093216e748eb55f47442ee8a5f909f1b7546eac938e2904a57d7b6811ba7bde1 ;;
+            *) expect=720014ae5f57472b16183a563e1761798df3369a9dabe48a834158a5e2a9ce40 ;;
+        esac
+        src="$A05_RUNTIME_POLICY_DIR/$cam"
+        dst="$ROOTFS/system/lib64/$cam"
+        [ -f "$src" ] && [ ! -L "$src" ] && [ -f "$dst" ] && [ ! -L "$dst" ] &&
+            [ "$(stat -c %u:%a "$src")" = 0:444 ] &&
+            [ "$($BB sha256sum "$src" | cut -d' ' -f1)" = "$expect" ] || exit 3
+        /system/bin/chcon u:object_r:system_file:s0 "$src" || exit 3
+        $BB umount -l "$dst" 2>/dev/null || true
+        $BB mount --bind "$src" "$dst" || exit 3
+        [ "$(stat -c %d:%i "$src")" = "$(stat -c %d:%i "$dst")" ] || exit 3
+    done
+    echo "A05 One UI 9.5: verified native camera ABI mounted"
+fi
+# 0.5.45 (Tab S9 FE+''')
     start="switcher/assets/guest_start.sh"
     edit(start,'# OneOS: every guest process, not just zygote, needs the guest class paths:',
          '''# A05 One UI 9.5: require real donor class paths before zygote, instead of crashing Android.

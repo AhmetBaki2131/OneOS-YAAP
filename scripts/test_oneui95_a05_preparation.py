@@ -17,6 +17,15 @@ class OneUi95PreparationTests(unittest.TestCase):
         for s in ('losetup -r','mount -t','setenforce','mknod','reboot'):
             self.assertNotIn(s,b)
         subprocess.run(['bash','-n'],input=b,text=True,check=True)
+    def test_stage_specific_services_preserved(self):
+        b=runtime.BLOCK
+        self.assertIn('a05_sv_guard=',b)
+        self.assertIn('if [ "$set_id" != oneui95 ]; then',b)
+        self.assertIn('staged service guard mismatch',b)
+        r=(ROOT/"scripts"/"OneUi95PolicyReplay.java").read_text()
+        self.assertIn('if(!prebuilt)need(OneOSA05PolicyReplay.sha(sv).equals(SV)',r)
+        self.assertIn('OneOSA05PolicyReplay.replay(sv,b.toFile(),p.toFile(),SERVICE',r)
+        self.assertIn('OneOSInstalldProxy',r)
     def test_deltas(self):
         p=ROOT/"scripts"/"oneui95-policy-delta"
         rows=[r.split() for r in (p/"pins.txt").read_text().splitlines()]
@@ -24,6 +33,15 @@ class OneUi95PreparationTests(unittest.TestCase):
         for typ,original,base,delta,patch in rows:
             for h in (original,base,delta,patch):self.assertRegex(h,r'^[0-9a-f]{64}$')
             self.assertEqual(hashlib.sha256(base64.b64decode((p/(typ+".delta.zst.b64")).read_bytes())).hexdigest(),delta)
+    def test_camera_pinned_delta(self):
+        d=ROOT/"scripts"/"oneui95-policy-delta"
+        base,delta,patch=(d/"camera.pins.txt").read_text().split()
+        for h in (base,delta,patch):self.assertRegex(h,r'^[0-9a-f]{64}$')
+        self.assertEqual(hashlib.sha256(base64.b64decode((d/"camera.delta.zst.b64").read_bytes())).hexdigest(),delta)
+        self.assertEqual(len((d/"camera.classes.txt").read_text().splitlines()),2)
+        self.assertIn('libcameracompatbilityinfo.so',runtime.BLOCK)
+        self.assertIn('093216e748eb55f47442ee8a5f909f1b7546eac938e2904a57d7b6811ba7bde1',runtime.BLOCK)
+        self.assertIn('CameraReplayTest',(ROOT/"scripts"/"build_oneui95_a05_policy.sh").read_text())
     def test_real_module_classpath(self):
         s=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
         for proof in ('mount_payload samsung.lifeguard com.samsung.android.lifeguard','framework-lifeguard.jar','service-lifeguard.jar','bootclasspath.pb','systemserverclasspath.pb','LIFEGUARD95','- LIFEGUARD95'):

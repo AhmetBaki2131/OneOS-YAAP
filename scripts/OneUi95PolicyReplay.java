@@ -59,17 +59,30 @@ public final class OneUi95PolicyReplay {
   need(a.length==4||a.length==5,"usage: bundle.jar stock-framework.jar-or-system.raw guarded-services.jar output [image-framework-only]");
   var fw=new File(a[1]);var sv=new File(a[2]);Path out=Path.of(a[3]);
   need(Files.isDirectory(out)&&!Files.isSymbolicLink(out),"unsafe output dir");
-  need(OneOSA05PolicyReplay.sha(sv).equals(SV),"guarded service mismatch");
-  boolean image=a.length==5; boolean prebuilt=image&&a[4].equals("image-prebuilt"); if(image){need(prebuilt||a[4].equals("image-framework-only"),"invalid mode");Path stock=out.resolve("stock-framework.jar");
+  boolean image=a.length==5; boolean prebuilt=image&&a[4].equals("image-prebuilt");
+  // The signed stage on YAAP can contain a host-specific installd rewrite.
+  // Only the class preimage is pinned in that case: do not replace the transformed guard.
+  if(!prebuilt)need(OneOSA05PolicyReplay.sha(sv).equals(SV),"guarded service mismatch");
+  if(image){need(prebuilt||a[4].equals("image-framework-only"),"invalid mode");Path stock=out.resolve("stock-framework.jar");
     Files.writeString(out.resolve("replay.step"),"image-read\n");
     try(var r=new OneOSExt4Framework(fw)){r.extract(stock);}fw=stock.toFile();}
   need(OneOSA05PolicyReplay.sha(fw).equals(FW),"stock framework mismatch");
   Files.writeString(out.resolve("stock.sha"),FW+"\n",StandardOpenOption.CREATE_NEW);
   if(prebuilt){
-    for(String type:List.of("framework","services"))
-      need(Files.isRegularFile(out.resolve(type+".jar")),"missing prebuilt "+type);
+    need(Files.isRegularFile(out.resolve("framework.jar")),"missing prebuilt framework");
     Files.delete(fw.toPath());
-    System.out.println("PASS: exact stock image hash for prebuilt guarded jars; no image writes.");
+    Files.writeString(out.resolve("replay.step"),"runner\n");
+    // Signed stage/guards verified by caller. The preimage check in replay()
+    // verifies every network-policy body. All other stage-specific methods,
+    // particularly com.android.server.pm.OneOSInstalldProxy, are preserved.
+    try(var zip=new ZipFile(a[0])){
+      var b=out.resolve("services.base.dex");var p=out.resolve("services.patch.dex");
+      OneOSA05PolicyReplay.copyBundle(zip,"oneui95/services.base.dex",b);
+      OneOSA05PolicyReplay.copyBundle(zip,"oneui95/services.patch.dex",p);
+      OneOSA05PolicyReplay.replay(sv,b.toFile(),p.toFile(),SERVICE,out.resolve("services.jar").toFile(),out);
+      Files.delete(b);Files.delete(p);
+    }
+    System.out.println("PASS: exact stock image and stage-specific guarded services replay; no image writes.");
     return;
   }
   Files.writeString(out.resolve("replay.step"),"runner\n");

@@ -28,7 +28,7 @@ dep 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7 com/google/
 for f in OriginOsNetworkPolicyBridge OneOSA05PolicyReplay OriginOsGuardAudit; do
     sed 's/Opcodes.forApi(35)/Opcodes.forDexVersion(39)/g' "$HERE/$f.java" > "$WORK/src/$f.java"
 done
-cp "$HERE"/OneUi95{Extract,Build,PolicyReplay,AbiCheck}.java "$HERE"/{OneOSExt4Framework,A05RomAbiAudit,OneOSAudit}.java "$WORK/src/"
+cp "$HERE"/OneUi95{Extract,Build,PolicyReplay,AbiCheck}.java "$HERE"/{OneOSExt4Framework,A05RomAbiAudit,OneOSAudit,CameraReplayTest}.java "$WORK/src/"
 CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
 javac -cp "$CP" -d "$WORK/classes" "$WORK/src/"*.java
 javac --release 11 -cp "$CP" -d "$WORK/tool" "$WORK/src/"{OneUi95PolicyReplay,OneOSA05PolicyReplay,OneOSExt4Framework}.java
@@ -54,6 +54,33 @@ while read -r type original base delta patch; do
 done < "$D/pins.txt"
 java -Xmx1g -cp "$CP" OneUi95Build "$WORK" "$WORK/oneui95" "$WORK/ready/oneui95"
 java -Xmx1g -cp "$CP" OneUi95AbiCheck "$WORK" "$WORK/ready/oneui95"
+read -r cam_base cam_delta cam_patch < "$D/camera.pins.txt"
+java -Xmx512m -cp "$CP" OneUi95Extract "$WORK/framework.jar" "$D/camera.classes.txt" "$WORK/oneui95/camera.base.dex"
+echo "$cam_base  $WORK/oneui95/camera.base.dex" | sha256sum -c -
+base64 -d "$D/camera.delta.zst.b64" > "$WORK/camera.zst"
+echo "$cam_delta  $WORK/camera.zst" | sha256sum -c -
+zstd -q -d --patch-from="$WORK/oneui95/camera.base.dex" "$WORK/camera.zst" -o "$WORK/oneui95/camera.patch.dex"
+echo "$cam_patch  $WORK/oneui95/camera.patch.dex" | sha256sum -c -
+java -Xmx1g -cp "$CP" CameraReplayTest "$WORK/ready/oneui95/framework.jar" "$WORK/oneui95" "$WORK/camera-ready"
+mv "$WORK/camera-ready/framework.jar" "$WORK/ready/oneui95/framework.jar"
+# Native marshaling and Java dispatch must agree. The original guarded
+# five-field compatibility parcel already matches this AOSP host.
+for filename in libcamera_client.so libcameracompatbilityinfo.so; do
+    case "$filename" in
+        libcamera_client.so) hash=fa8e9a30492053683100eb30103c8dc872234b759e113c549ac11abd01fc2476 ;;
+        *) hash=720014ae5f57472b16183a563e1761798df3369a9dabe48a834158a5e2a9ce40 ;;
+    esac
+    if [ -n "$BASES" ]; then cp "$BASES/$filename" "$WORK/$filename"; else
+        get "$hash" "$WORK/$filename" "$FILES/sets-1/$hash" ||
+            get "$hash" "$WORK/$filename" "$FILES/sets-2/$hash"
+    fi
+    echo "$hash  $WORK/$filename" | sha256sum -c -
+done
+python3 "$HERE/patch_oneui95_camera_native.py" "$HERE/../OneOS-source/switcher/patches/pixel_camera_native.py" "$D/host_camera_a05.txt" "$WORK/libcamera_client.so" "$WORK/ready/oneui95/libcamera_client.so"
+echo "093216e748eb55f47442ee8a5f909f1b7546eac938e2904a57d7b6811ba7bde1  $WORK/ready/oneui95/libcamera_client.so" | sha256sum -c -
+cp "$WORK/libcameracompatbilityinfo.so" "$WORK/ready/oneui95/"
+(cd "$WORK/ready/oneui95"; sha256sum libcamera_client.so libcameracompatbilityinfo.so > camera.sha256)
+
 for type in framework services; do
     "$SDK/build-tools/36.0.0/zipalign" -c 4 "$WORK/ready/oneui95/$type.jar"
     (cd "$WORK/ready/oneui95"; sha256sum "$type.jar" > "$type.sha256")
@@ -65,7 +92,7 @@ python3 - "$WORK" <<'PY'
 import pathlib,sys,zipfile
 w=pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(w/"combined.jar", "a", compression=zipfile.ZIP_DEFLATED) as z:
-    files=[w/"oneui95-runner.dex"]+sorted((w/"ready/oneui95").glob("*"))
+    files=[w/"oneui95-runner.dex",w/"oneui95/services.base.dex",w/"oneui95/services.patch.dex",w/"ready/oneui95/framework.jar",w/"ready/oneui95/framework.sha256",w/"ready/oneui95/libcamera_client.so",w/"ready/oneui95/libcameracompatbilityinfo.so",w/"ready/oneui95/camera.sha256"]
     for f in files:
         e=zipfile.ZipInfo(f.relative_to(w).as_posix(),(2009,1,1,0,0,0))
         assert e.filename not in z.namelist()
@@ -76,4 +103,4 @@ PY
 "$SDK/build-tools/36.0.0/zipalign" -c 4 "$WORK/aligned.jar"
 test "$(stat -c %s "$WORK/aligned.jar")" -lt 268435456
 mv "$WORK/aligned.jar" "$OUT"
-echo "PASS: One UI 9.5 class-only bridge and prebuilt services; both guarded jars prebuilt; exact stock SHA required; device ART not tested"
+echo "PASS: One UI 9.5 class-only bridge and prebuilt services; framework prebuilt; service class preimage replay preserves YAAP guard; device ART not tested"

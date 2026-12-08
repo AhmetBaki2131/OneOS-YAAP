@@ -1,0 +1,2 @@
+Landroid/hardware/ICameraService$Stub$Proxy;
+Landroid/hardware/camera2/ICameraDeviceUser$Stub$Proxy;
