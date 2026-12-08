@@ -74,16 +74,29 @@ for set_id in x9u-in-1105-sultra nothing-a pixelos; do
     (cd "$WORK/ready/$set_id"; sha256sum services.jar > services.sha256)
     rm -rf "$result"
 done
-# Wrong set / service digest must be rejected before any JAR is created.
-mkdir "$WORK/rejected"
-if java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/aligned.jar" pixelos "$WORK/nothing-a/framework.jar" "$WORK/nothing-a/services.jar" "$WORK/rejected"; then
-    echo "ERROR: wrong service accepted"; exit 1
-fi
-test -z "$(ls -A "$WORK/rejected")"
-if java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/aligned.jar" pixelos "$WORK/nothing-a/framework.jar" "$WORK/pixelos/services.jar" "$WORK/rejected"; then
-    echo "ERROR: wrong framework accepted"; exit 1
-fi
-test ! -e "$WORK/rejected/framework.jar" && test ! -e "$WORK/rejected/services.jar"
+# Intentional negative tests: a rejected mismatched input is a PASS, not a
+# GitHub Actions error annotation. Capture stderr only in these tests and
+# require the precise expected exception and ordinary Java failure status.
+# An unexpected exception, crash, timeout or accepted bad input still fails CI.
+expect_rejection() {
+    local reason=$1 log=$2 rc=0
+    shift 2
+    "$@" > "$log" 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ] ||
+       ! grep -Fxq "Exception in thread \"main\" java.lang.IllegalStateException: $reason" "$log"; then
+        echo "ERROR: negative test did not reject for the expected reason ($reason; exit $rc)" >&2
+        cat "$log" >&2
+        return 1
+    fi
+    echo "PASS: expected rejection ($reason)"
+}
+mkdir "$WORK/rejected-services" "$WORK/rejected-framework"
+expect_rejection "guarded service hash mismatch" "$WORK/reject-services.log" \
+    java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/aligned.jar" pixelos "$WORK/nothing-a/framework.jar" "$WORK/nothing-a/services.jar" "$WORK/rejected-services"
+test -z "$(ls -A "$WORK/rejected-services")"
+expect_rejection "stock network-policy bodies differ from reviewed input" "$WORK/reject-framework.log" \
+    java -Xmx512m -cp "$WORK/tool:$CP" OneOSA05PolicyReplay "$WORK/aligned.jar" pixelos "$WORK/nothing-a/framework.jar" "$WORK/pixelos/services.jar" "$WORK/rejected-framework"
+test ! -e "$WORK/rejected-framework/framework.jar" && test ! -e "$WORK/rejected-framework/services.jar"
 mkdir -p "$(dirname "$OUT")"
 # Precompute the guarded service JARs. Never package the guarded framework:
 # it may carry Samsung camera adaptations that the stock AOSP guest lacks.

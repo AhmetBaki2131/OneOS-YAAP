@@ -41,6 +41,27 @@ class RuntimePolicyTests(unittest.TestCase):
         self.assertLess(b.index('a05_rc=$?'),b.index('A05_RUNTIME_POLICY_READY=1'))
         self.assertIn('host Android remains running',b)
         subprocess.run(["bash","-n"],input=b,text=True,check=True)
+    def test_ci_expected_rejections_are_not_error_annotations(self):
+        source=(ROOT/"scripts"/"build_a05_runtime_policy.sh").read_text()
+        helper=source[source.index("expect_rejection() {"):source.index('mkdir "$WORK/rejected-services"')]
+        reason="guarded service hash mismatch"
+        expected='Exception in thread "main" java.lang.IllegalStateException: '+reason
+        with tempfile.TemporaryDirectory() as d:
+            log=str(Path(d)/"negative.log")
+            for msg,code,ok in [(expected,1,True),(expected,0,False),(expected,137,False),
+                                ("unexpected failure",1,False)]:
+                with self.subTest(msg=msg,code=code):
+                    command = r"""expect_rejection "$1" "$2" bash -c 'printf "%s\n" "$1" >&2; exit "$2"' mock "$3" "$4" """
+                    result=subprocess.run(["bash","-c",helper+"\n"+command,
+                                           "test",reason,log,msg,str(code)],capture_output=True,text=True)
+                    self.assertEqual(result.returncode==0,ok,result.stdout+result.stderr)
+                    if ok:
+                        self.assertIn("PASS: expected rejection",result.stdout)
+                        self.assertEqual(result.stderr,"")
+                        self.assertNotIn("Exception in thread",result.stdout)
+                    else:
+                        self.assertIn("ERROR: negative test",result.stderr)
+
     def test_mount_requires_output_identity(self):
         for x in ["A05_RUNTIME_STOCK_SHA","A05_RUNTIME_FRAMEWORK_SHA","A05_RUNTIME_SERVICES_SHA","0:700","0:444"]:
             self.assertIn(x,runtime.SERVICE)
