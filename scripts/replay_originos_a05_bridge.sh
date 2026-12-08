@@ -34,7 +34,7 @@ dep a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab com/google/
 dep a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26 com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar "$MAVEN"
 dep 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7 com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar "$MAVEN"
 CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
-javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java" "$HERE/OriginOsSensorTransitionGuard.java" "$HERE/OriginOsVivoProxGuard.java" "$HERE/OriginOsStoragePathGuard.java"
+javac -cp "$CP" -d "$WORK/classes" "$HERE/OriginOsNetworkPolicyBridge.java" "$HERE/ReplayOriginOsBridge.java" "$HERE/OriginOsGuardAudit.java" "$HERE/OriginOsSensorTransitionGuard.java" "$HERE/OriginOsVivoProxGuard.java" "$HERE/OriginOsStoragePathGuard.java" "$HERE/OriginOsBatteryHalGuard.java"
 java_replay() { java -Duser.timezone=UTC -Xmx3g -cp "$CP" ReplayOriginOsBridge "$@"; }
 FILES=https://github.com/fahadalijaved/OneOS-files/releases/download
 if [ -n "$BASES" ]; then
@@ -65,8 +65,12 @@ echo "d5ab66ebf11d79721ae27bba43d078f7177280ade7ece808f18940aa403234a1  $OUT/ser
 mv "$OUT/services.jar" "$WORK/services-sensor-guarded.jar"
 java -Duser.timezone=UTC -Xmx3g -cp "$CP" OriginOsStoragePathGuard "$WORK/services-sensor-guarded.jar" "$OUT/services.jar" "$SDK/build-tools/36.0.0/zipalign"
 echo "1f8a5316efd62152cbeae663a71c5c3a67e66b73f74e4a9df93df55bce102ade  $OUT/services.jar" | sha256sum -c -
+# A05's standard Health HAL exposes physical charging values, not Vivo flags.
+mv "$OUT/services.jar" "$WORK/services-storage-guarded.jar"
+java -Duser.timezone=UTC -Xmx3g -cp "$CP" OriginOsBatteryHalGuard "$WORK/services-storage-guarded.jar" "$OUT/services.jar" "$SDK/build-tools/36.0.0/zipalign"
+echo "fa1721c160cf408574ee37e429b130df7a14721b2142765786acd0a269a086fe  $OUT/services.jar" | sha256sum -c -
 # Exact donor Vivo service: skip only the absent SceneRecognize boot callback.
 get da6f0085daff3a9a146d31bee7c0b09db5004c3a0c31861b189b11b93d6cce0e "$WORK/vivo-services.jar" "$FILES/sets-1/da6f0085daff3a9a146d31bee7c0b09db5004c3a0c31861b189b11b93d6cce0e"
 java -Duser.timezone=UTC -Xmx3g -cp "$CP" OriginOsVivoProxGuard "$WORK/vivo-services.jar" "$OUT/vivo-services.jar" "$SDK/build-tools/36.0.0/zipalign"
 echo "5e6b5dda6410f5bd147b66738e10ce85baf54f861f7bdf5318cf12b0c4269012  $OUT/vivo-services.jar" | sha256sum -c -
-echo "Verified deterministic framework and both guarded services JARs; Vivo transition and proximity boot callback null guards."
+echo "Verified deterministic framework and both guarded services JARs; Vivo transition and proximity boot callback null guards; A05 Health HAL metadata guard."

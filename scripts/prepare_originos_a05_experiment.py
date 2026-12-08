@@ -30,7 +30,7 @@ CANDIDATE = {
 
 REPLAY_CANDIDATE = {
     "framework_patched.jar": ("framework.jar", "f110fd285631e7db0cb73de92dcf58dd5ce67eac345d3dec4a0173434437e9be"),
-    "services_patched.jar": ("services.jar", "1f8a5316efd62152cbeae663a71c5c3a67e66b73f74e4a9df93df55bce102ade"),
+    "services_patched.jar": ("services.jar", "fa1721c160cf408574ee37e429b130df7a14721b2142765786acd0a269a086fe"),
     "vivo-services_patched.jar": ("vivo-services.jar", "5e6b5dda6410f5bd147b66738e10ce85baf54f861f7bdf5318cf12b0c4269012"),
 }
 
