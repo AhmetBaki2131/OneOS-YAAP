@@ -1,0 +1,66 @@
+name: Publish verified OneOS 0.5.125 One UI A05 beta
+on:
+  push:
+    branches:
+      - experimental/oneui95-a05-release-0.5.125
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: oneos-oneui95-a05-v125-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: "48177471493"
+      SOURCE_COMMIT: "0a8cc41fa40e17f3d30de896e5c5b7ec65f46ff6"
+      SOURCE_ARTIFACT: "16227201424"
+      ARTIFACT_NAME: "OneOS-OriginOS-A05-Beta"
+      RELEASE_TAG: "v0.5.125-oneui95-a05-beta"
+      APK_NAME: "OneOS-0.5.125-OriginOS-A05-Beta.apk"
+      APK_SHA256: "6f78bb0ca0b387337916b717fc3a083bf91252a4d4c1d8ba20eccf3318e491cc"
+      CERT_SHA256: "adbb4b392666b3e5b8452d74289427f19d4de042aa45c01aaa4f7a6052bba8c0"
+    steps:
+      - name: Verify successful source run and artifact identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" | jq -e --arg sha "$SOURCE_COMMIT" '.status == "completed" and .conclusion == "success" and .head_sha == $sha and .head_branch == "experimental/oneui95-a05-preparation"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts" | jq -e --arg id "$SOURCE_ARTIFACT" --arg name "$ARTIFACT_NAME" --arg sha "$SOURCE_COMMIT" 'any(.artifacts[]; (.id|tostring) == $id and .name == $name and .expired == false and .workflow_run.head_sha == $sha)'
+      - name: Download and verify unchanged signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/oneui95-release"
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT_NAME" --dir "$RUNNER_TEMP/oneui95-release"
+          cd "$RUNNER_TEMP/oneui95-release"
+          printf '%s  %s\n' "$APK_SHA256" "$APK_NAME" | sha256sum -c -
+          grep -Fx "$APK_SHA256  $APK_NAME" SHA256SUMS.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $CERT_SHA256" certificate.txt
+          echo "Exact signed APK matches the successful source run's independently recorded checksum."
+      - name: Publish only verified assets as a prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/oneui95-release"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/oneui95-release-notes.md" <<'NOTES'
+          ## OneOS 0.5.125 — One UI 9.5 A05 preparation beta
+
+          - Experimental preparation build for SM-A055F; not a stable ROM or a device-tested release.
+          - Network-policy ABI compatibility and missing reference fixes, camera Java/native compatibility fixes, LifeGuard and installd guard checks.
+          - Signed APK from successful build #118, without rebuilding or modifying it. The original filename is retained for checksum verification; it uses the existing OriginOS A05 packaging name.
+          - Build, staging, lint, ABI and APK signing checks passed. Physical device boot, microphone, network operation and CPU/GPU performance remain unverified.
+          - No ROM launch or installation performed. Thermal protections remain preserved.
+          - Source: https://github.com/AhmetBaki2131/OneOS-YAAP/actions/runs/48177471493
+          NOTES
+          gh release create "$RELEASE_TAG" "$APK_NAME" SHA256SUMS.txt certificate.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE_COMMIT" --prerelease --latest=false \
+            --title "OneOS 0.5.125 — One UI 9.5 A05 Beta" --notes-file "$RUNNER_TEMP/oneui95-release-notes.md"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,isDraft,url,assets
