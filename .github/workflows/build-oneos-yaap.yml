@@ -393,6 +393,8 @@ jobs:
           OriginOS transition crash fix: preserve both start/finish transition paths when VivoSensorImpl is not yet available; notify the sensor normally when present. Offline class and resource audit passed; no live boot verification yet.
           A05 graphics compatibility: GPU accelerated catalogue restored; classic pager, non-floating toolbar, and reduced optional native effects. Stored interface preference is unchanged. The existing AdvancedActivity workaround remains.
 
+          OriginOS PD2609 storage: fix the captured AOSP installd relative-path rejection (system@priv-app@...) by omitting only the Vivo extension that appends an encoded Dalvik-cache attribution key. Actual package/path storage queries and original path validation are retained; additional Vivo-only cache attribution is unavailable. Exact services JAR replay and unrelated-class audit run before signing.
+
           OriginOS PD2609 A05: fixes the captured VivoProxCaliService.java:460 system_server crash by checking SceneRecognizeRegisterCallback before its boot notification. Exact original Vivo service JAR and output hashes verified; all unrelated classes and resources audited unchanged. Keeps proximity calibration and other sensor callbacks. No physical-device boot verification yet.
 
           OriginOS PD2609 A05: apply CameraActionService and KeyguardSlide component overrides in guest SystemConfig before package scanning, with exact image and APK manifest guards; static wallpapers retained. Runtime fallback verifies actual guest PackageManager PID. No host package or GPU change; real boot still needs verification.
