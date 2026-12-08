@@ -6,9 +6,15 @@ import com.android.tools.smali.dexlib2.iface.instruction.*;
 import com.android.tools.smali.dexlib2.iface.reference.*;
 public final class OriginOsBatteryAudit {
     static final Set<String> KEYS=Set.of("low_battery","last_mode_flag","window_duration");
+    static final Set<String> FIELDS=Set.of("mLowBat","mLastmodeflag","mWindowDuration");
+    static boolean producer(Instruction i) {
+        return i.getOpcode().name.startsWith("iput") && i instanceof ReferenceInstruction r
+            && r.getReference() instanceof FieldReference f && FIELDS.contains(f.getName());
+    }
     static boolean match(Method m) {
         if(m.getImplementation()==null) return false;
         for(var i:m.getImplementation().getInstructions()) {
+            if(producer(i)) return true;
             if(i instanceof ReferenceInstruction r && r.getReference() instanceof StringReference s
                 && KEYS.contains(s.getString())) return true;
         }
@@ -30,7 +36,9 @@ public final class OriginOsBatteryAudit {
                     for(int j=0;j<code.size();j++){offsets[j]=pc;pc+=code.get(j).getCodeUnits();}
                     var wanted=new TreeSet<Integer>();
                     for(int j=0;j<code.size();j++) {
-                        if(code.get(j) instanceof ReferenceInstruction r && r.getReference() instanceof StringReference s && KEYS.contains(s.getString())) {
+                        if(producer(code.get(j))) {
+                            for(int k=Math.max(0,j-45); k<Math.min(code.size(),j+15); k++) wanted.add(k);
+                        } else if(code.get(j) instanceof ReferenceInstruction r && r.getReference() instanceof StringReference s && KEYS.contains(s.getString())) {
                             for(int k=Math.max(0,j-12); k<Math.min(code.size(),j+16); k++) wanted.add(k);
                         }
                     }
