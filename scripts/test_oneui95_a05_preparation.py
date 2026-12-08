@@ -71,6 +71,21 @@ java() {
 """
             subprocess.run(["bash","-c",cmd+"\n"+invocations[0],"test",
                             str(ROOT/"scripts"/"oneui95-policy-delta"),str(work)],check=True)
+    def test_lifeguard_root_allowlist_matches_base_set(self):
+        source=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
+        old='oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar" ;;'
+        new='oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar samsung.lifeguard_payload.img" ;;'
+        self.assertIn("edit(rootsh,"+repr(old)+",",source)
+        self.assertIn(repr(new),source)
+        root=ROOT/"OneOS-source/app-android/app/src/full/assets/root/oneos_root.sh"
+        before=root.read_text()
+        after=runtime.once(before,old,new)
+        self.assertEqual(after.count(new),1)
+        for row in ('oneui95-f8) echo "$SET_FOLDONEUI" ;;',
+                    'oneui95-a16) echo "$SET_ONEUIEIGHT" ;;'):
+            self.assertIn(row,before)
+            self.assertIn(row,after)
+        subprocess.run(["bash","-n"],input=after,text=True,check=True)
     def test_real_module_classpath(self):
         s=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
         for proof in ('mount_payload samsung.lifeguard com.samsung.android.lifeguard','framework-lifeguard.jar','service-lifeguard.jar','bootclasspath.pb','systemserverclasspath.pb','LIFEGUARD95','- LIFEGUARD95'):

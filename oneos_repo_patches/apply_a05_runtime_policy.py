@@ -195,6 +195,10 @@ def transform(root):
 
     # Exact Samsung donor module needed by SystemServiceRegistry and system_server.
     life_hash="a34476a1ddd596b3fc070be118b3bc3736100ab7f9ae9b671b07d8cae70f168d"
+    # Keep root's exact staged file allowlist aligned with PackageSets.ONEUI95.
+    # Fold8 and Android 16 have separate lists, and do not inherit this addition.
+    edit(rootsh,'oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar" ;;',
+         'oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar samsung.lifeguard_payload.img" ;;')
     modelset="app-android/core/model/src/main/kotlin/com/fahadali/oneos/core/model/PackageSets.kt"
     modeltest="app-android/core/model/src/test/kotlin/com/fahadali/oneos/core/model/PackageSetsTest.kt"
     edit(modelset,'    val ONEUI95 = PackageSet(', '    private val LIFEGUARD95 = PackageFile("samsung.lifeguard_payload.img", FileRole.APEX_PAYLOAD)\n\n    val ONEUI95 = PackageSet(')
