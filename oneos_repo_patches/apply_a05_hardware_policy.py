@@ -64,6 +64,12 @@ case "${ONEOS_PROFILE:-}" in
         # and Qualcomm rendering extensions; leave normal HWUI/GLES intact.
         export ONEOS_GUEST_VIVO_EXTRAS=0 ONEOS_GUEST_OEM_NFC=0
         export ONEOS_GUEST_UNIRENDER=0 ONEOS_GUEST_WINGCAM=0
+        # On a custom AOSP host the optional Samsung camera payload expects
+        # One UI's different camera binder ABI. Keep the guest's native camera.
+        if [ ! -f /system/priv-app/imsservice/imsservice.apk ]; then
+            export ONEOS_GUEST_SAMSUNG_CAMERA=0
+            echo "A05 hardware: optional Samsung camera injection disabled on AOSP"
+        fi
         echo "A05 hardware: unsupported donor features:$ONEOS_A05_ABSENT_FEATURES"
         ;;
 esac

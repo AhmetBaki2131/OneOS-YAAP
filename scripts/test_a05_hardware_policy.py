@@ -67,7 +67,7 @@ class HardwarePolicyTest(unittest.TestCase):
                                 "CHARGING_BRIDGE", "AOD", "PANORAMIC_AOD", "VIVO_NRT", "VIVO_EXTRAS",
                                 "HOVER_PROX", "CAM_SENSORS", "WINGCAM", "UNIRENDER", "VIVO_FOLD",
                                 "5G", "DUAL_5G", "ESSENTIAL_KEY", "NT_ESSENTIAL_KEY", "GLYPH",
-                                "FP_SEH_NOLHBM", "FP_TOUCHWATCH", "FP_WAVE", "DOZE", "DOLBY"):
+                                "FP_SEH_NOLHBM", "FP_TOUCHWATCH", "FP_WAVE", "DOZE", "DOLBY", "SAMSUNG_CAMERA"):
                         self.assertEqual(knobs["ONEOS_GUEST_" + key], "0", key)
                     self.assertNotIn("ONEOS_GUEST_NT_GLYPH", knobs)
                     self.assertEqual(knobs["ONEOS_GUEST_FACE_HAL_CAMERA"], "0")

@@ -65,9 +65,13 @@ object YaapInstalldDexPatcher {
     private fun guardsMetaName(origGuardsSha256: String, origSvcSha256: String, hostKey: String?): String =
         if (hostKey.isNullOrEmpty()) "gmeta_${origGuardsSha256}_${origSvcSha256}" else "gmeta_${origGuardsSha256}_${origSvcSha256}_$hostKey"
 
+    // Cache keys include the complete host table and guest SDK. Never fall
+    // back to an unkeyed legacy cache from a different ROM or Android version.
+    fun cacheKey(derivation: InstalldDerivation?, sdk: Int): String? =
+        InstalldExpected.hostTableHash(derivation)?.let { "v2_${sdk}_$it" }
+
     fun cachedMeta(ctx: Context, origSha256: String, hostKey: String? = null): PatchedRef? =
         readMeta(ctx, svcMetaName(origSha256, hostKey))
-            ?: if (hostKey != null) readMeta(ctx, svcMetaName(origSha256, null)) else null
 
     fun cachedGuardsMeta(
         ctx: Context,
@@ -76,7 +80,6 @@ object YaapInstalldDexPatcher {
         hostKey: String? = null,
     ): PatchedRef? =
         readMeta(ctx, guardsMetaName(origGuardsSha256, origSvcSha256, hostKey))
-            ?: if (hostKey != null) readMeta(ctx, guardsMetaName(origGuardsSha256, origSvcSha256, null)) else null
 
     private fun readMeta(ctx: Context, metaName: String): PatchedRef? {
         val meta = File(dir(ctx), metaName)
@@ -86,7 +89,20 @@ object YaapInstalldDexPatcher {
         val sha = parts[0]
         val len = parts[1].toLongOrNull() ?: return null
         if (!Regex("[0-9a-f]{64}").matches(sha) || len <= 0) return null
-        return cachedFile(ctx, sha, len)?.let { PatchedRef(sha, len) }
+        val candidate = cachedFile(ctx, sha, len) ?: return null
+        val observed = runCatching {
+            val md = MessageDigest.getInstance("SHA-256")
+            candidate.inputStream().use { input ->
+                val buf = ByteArray(128 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }.getOrNull()
+        return if (observed == sha) PatchedRef(sha, len) else null
     }
 
     fun applyToStageList(
@@ -97,11 +113,16 @@ object YaapInstalldDexPatcher {
     ): List<AppAssets.Staged> {
         if (!InstalldExpected.needsCustomRomRemap(derivation, sdk)) return files
         val svc = files.firstOrNull { it.name == "services_patched.jar" } ?: return files
-        val hostKey = InstalldExpected.hostTableHash(derivation)?.take(16) ?: return files
+        val hostKey = cacheKey(derivation, sdk) ?: return files
         val remap = InstalldExpected.customRomCodeRemap(derivation, sdk)
         if (remap.isEmpty()) return files
+        val hostMethods = derivation?.methods?.associateBy { it.name }.orEmpty()
+        val guestMethods = InstalldExpected.allowedMapForSdk(sdk).orEmpty()
+        val signatureBridges = remap.keys.filterTo(mutableSetOf()) { name ->
+            guestMethods[name]?.second != hostMethods[name]?.signature
+        }
 
-        val svcRef = cachedMeta(ctx, svc.sha256, hostKey) ?: buildPatchedJar(ctx, svc, hostKey, remap)
+        val svcRef = cachedMeta(ctx, svc.sha256, hostKey) ?: buildPatchedJar(ctx, svc, hostKey, remap, signatureBridges)
             ?: return files
         val guards = files.firstOrNull { it.name == "guards.txt" }
         val guardsRef = guards?.let { g ->
@@ -151,6 +172,7 @@ object YaapInstalldDexPatcher {
         svc: AppAssets.Staged,
         hostKey: String,
         remap: Map<String, Pair<Int, Int>>,
+        signatureBridges: Set<String>,
     ): PatchedRef? {
         val outDir = dir(ctx)
         val tmpSrc = File(outDir, "src_${svc.sha256}.jar")
@@ -159,8 +181,13 @@ object YaapInstalldDexPatcher {
             AppAssets.open(ctx, svc).use { input ->
                 FileOutputStream(tmpSrc).use { input.copyTo(it) }
             }
-            if (usesRuntimeCodes(tmpSrc)) return null
-            patchJarFile(tmpSrc, tmpDst, remap)
+            if (usesRuntimeCodes(tmpSrc)) {
+                // Runtime code tables fix transaction numbers, not mismatched
+                // Parcel layouts. Never switch with a silently unbridged one.
+                check(signatureBridges.isEmpty()) { "Custom ROM signature bridge not verified for runtime-coded services" }
+                return null
+            }
+            patchJarFile(tmpSrc, tmpDst, remap, signatureBridges)
             val bytes = tmpDst.length()
             val sha = Hashes.sha256(tmpDst.readBytes())
             val finalFile = File(outDir, sha)
@@ -211,7 +238,10 @@ object YaapInstalldDexPatcher {
     internal fun patchJarFile(srcJar: File, dstJar: File) =
         patchJarFile(srcJar, dstJar, LEGACY_YAAP_REMAP)
 
-    internal fun patchJarFile(srcJar: File, dstJar: File, remap: Map<String, Pair<Int, Int>>) {
+    internal fun patchJarFile(
+        srcJar: File, dstJar: File, remap: Map<String, Pair<Int, Int>>,
+        signatureBridges: Set<String> = emptySet(),
+    ) {
         val handled = mutableSetOf<String>()
         ZipFile(srcJar).use { zin ->
             ZipOutputStream(FileOutputStream(dstJar)).use { zout ->
@@ -220,7 +250,7 @@ object YaapInstalldDexPatcher {
                     val entry = entries.nextElement()
                     val rawBytes = zin.getInputStream(entry).use { it.readBytes() }
                     val outBytes = if (entry.name.startsWith("classes") && entry.name.endsWith(".dex")) {
-                        val res = patchDexBytes(rawBytes, remap)
+                        val res = patchDexBytes(rawBytes, remap, signatureBridges)
                         handled += res.handled
                         res.bytes
                     } else {
@@ -253,7 +283,7 @@ object YaapInstalldDexPatcher {
 
     private data class DexResult(val bytes: ByteArray, val handled: Set<String>)
 
-    private fun patchDexBytes(src: ByteArray, remap: Map<String, Pair<Int, Int>>): DexResult {
+    private fun patchDexBytes(src: ByteArray, remap: Map<String, Pair<Int, Int>>, signatureBridges: Set<String>): DexResult {
         val raw = src.copyOf()
         val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
         if (raw.size < 0x70 || String(raw, 0, 4, Charsets.US_ASCII) != "dex\n") {
@@ -322,7 +352,7 @@ object YaapInstalldDexPatcher {
                     val mname = getMethod(midx).second
                     val mapping = remap[mname] ?: continue
 
-                    val patchedMethod = patchMethodCode(raw, buf, codeOff, mname, mapping.first, mapping.second, ::getMethod)
+                    val patchedMethod = patchMethodCode(raw, buf, codeOff, mname, mapping.first, mapping.second, mname in signatureBridges, ::getMethod)
                     if (patchedMethod.valid) {
                         if (patchedMethod.changed) modified = true
                         handled += mname
@@ -350,6 +380,7 @@ object YaapInstalldDexPatcher {
         mname: String,
         wantOld: Int,
         wantNew: Int,
+        needsSignatureBridge: Boolean,
         getMethod: (Int) -> Pair<String, String>,
     ): MethodPatch {
         val insnsUnits = buf.getInt(codeOff + 12)
@@ -359,7 +390,7 @@ object YaapInstalldDexPatcher {
         // SDK 36 -> SDK 37 bridge for getAppSize (70 units) and getUserSize (61 units):
         // Compact 8-word asBinder()+Parcel.obtain(IBinder) prologue into 4-word Parcel.obtain()
         // and insert the extra Android 17 Parcel argument (writeInt(0) / writeIntArray(null)).
-        if ((mname == "getAppSize" && insnsUnits == 70) || (mname == "getUserSize" && insnsUnits == 61)) {
+        if (needsSignatureBridge && ((mname == "getAppSize" && insnsUnits == 70) || (mname == "getUserSize" && insnsUnits == 61))) {
             val w3 = buf.getShort(insnsOff + 3 * 2).toInt() and 0xffff
             val w7 = buf.getShort(insnsOff + 7 * 2).toInt() and 0xffff
             val w11 = buf.getShort(insnsOff + 11 * 2).toInt() and 0xffff
@@ -390,6 +421,10 @@ object YaapInstalldDexPatcher {
                 }
                 sigBridged = true
             }
+        }
+
+        check(!needsSignatureBridge || sigBridged) {
+            "Custom ROM signature bridge: unrecognized method body for $mname"
         }
 
         val units = ArrayList<Pair<Int, Int>>()

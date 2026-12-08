@@ -49,6 +49,45 @@ def replace_hashes(s: str, new: dict[str, str]) -> str:
         s = replace_once(s, f"{ORIGINAL[name]}  {name}\n", f"{sha}  {name}\n", name)
     return s
 
+def patched_switch(s: str) -> str:
+    # The late guest guard is retained, but refuse an incompatible host or
+    # signed pair before stopping anything on the running Android.
+    anchor = 'echo "Preflight passed (ONEOS_APP=$APP, profile ${ONEOS_PROFILE:-none}, busybox $BB, resetprop $RP, mount namespace $SELF_NS)"'
+    gate = r'''# OriginOS A05: exact class bridge is selected before host shutdown.
+if grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneos_stage" 2>/dev/null ||
+   grep -Fq '@GFW@  framework_patched.jar' "$STAGE/guards.txt" 2>/dev/null ||
+   grep -Fq '@GSV@  services_patched.jar' "$STAGE/guards.txt" 2>/dev/null; then
+    [ "$APP" = 1 ] && [ "${ONEOS_PROFILE:-}" = a05-f ] &&
+        [ "$(getprop ro.build.version.sdk)" = 37 ] &&
+        case "$(getprop ro.build.version.oneui)" in ''|0) true ;; *) false ;; esac &&
+        grep -Eq '"profile"[[:space:]]*:[[:space:]]*"a05-f"' "$STAGE/.oneos_stage" &&
+        grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneos_stage" &&
+        grep -Eq '"set"[[:space:]]*:[[:space:]]*"originos"' "$STAGE/.oneos_stage" ||
+        refuse "A05 policy: OriginOS needs the reviewed A05-F Android 17 host and exact signed stage"
+    origin_policy_check() {
+        [ -f "$1" ] && [ ! -L "$1" ] || refuse "A05 policy: OriginOS missing $1"
+        origin_observed=$("$BB" sha256sum "$1" 2>/dev/null | cut -d' ' -f1)
+        if [ "$origin_observed" != "$2" ]; then
+            echo "OriginOS ABI mismatch: $1 observed=$origin_observed expected=$2"
+            refuse "A05 policy: host ABI differs or signed OriginOS stage hash mismatch"
+        fi
+    }
+    origin_policy_check /system/framework/framework.jar @HFW@
+    origin_policy_check /system/framework/services.jar @HSV@
+    origin_policy_check /apex/com.android.tethering/javalib/service-connectivity.jar @HCO@
+    origin_policy_check "$STAGE/framework_patched.jar" @GFW@
+    origin_policy_check "$STAGE/services_patched.jar" @GSV@
+    echo "OriginOS A05: host and signed class bridge verified before shutdown"
+    unset origin_observed
+fi
+
+'''
+    for tag,value in {"@HFW@": HOST_FRAMEWORK, "@HSV@": HOST_SERVICES,
+                      "@HCO@": HOST_CONNECTIVITY, "@GFW@": CANDIDATE["framework_patched.jar"][1],
+                      "@GSV@": CANDIDATE["services_patched.jar"][1]}.items():
+        gate = gate.replace(tag,value)
+    return replace_once(s,anchor,gate+anchor,"OriginOS early policy gate")
+
 def patched_guest_prepare(s: str) -> str:
     # Run before even binding the guarded service JAR, not after boot.
     anchor = 'guarded_services="$STAGE/services_patched.jar"'
@@ -142,6 +181,7 @@ def prepare(root: Path, candidate: Path, check: bool) -> None:
     manifest += "# PRIVATE experiment: do not publish or use on another device.\n"
     changes = {
         root / "switcher/assets/guest_prepare.sh": patched_guest_prepare,
+        root / "switcher/assets/oneos_switch.sh": patched_switch,
         root / "app-android/app/build.gradle.kts": patched_gradle,
         root / "app-android/app/src/full/kotlin/com/fahadali/oneos/session/AppAssets.kt": patched_app,
     }

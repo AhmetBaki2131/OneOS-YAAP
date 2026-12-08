@@ -391,7 +391,7 @@ def patch_app_assets(source: str) -> str:
         }"""
     new = """        val setSdk = Images.byId(set.imageId)?.sdk ?: 37
         if (!InstalldExpected.needsCustomRomRemap(derivation, setSdk)) return base
-        val hostKey = InstalldExpected.hostTableHash(derivation)?.take(16) ?: return base
+        val hostKey = YaapInstalldDexPatcher.cacheKey(derivation, setSdk) ?: return base
         val origSha = base["services_patched.jar"] ?: return base
         val yaap = YaapInstalldDexPatcher.cachedMeta(ctx, origSha, hostKey) ?: return base
         val out = base.toMutableMap()
@@ -659,7 +659,9 @@ originos_tethering_check() (
 )
 case "$ONEOS_PROFILE" in
     a05-f|a05-m)
-        if [ "${ONEOS_APP:-0}" = 1 ] && [ "$CAM_OUI" = 0 ] && [ "$(getprop ro.build.version.sdk)" = 37 ] &&
+        if [ "${ORIGINOS_A05_POLICY:-0}" = 1 ]; then
+            echo "OriginOS tethering: keep host module (verified network-policy class bridge)"
+        elif [ "${ONEOS_APP:-0}" = 1 ] && [ "$CAM_OUI" = 0 ] && [ "$(getprop ro.build.version.sdk)" = 37 ] &&
            grep -Eq '"image"[[:space:]]*:[[:space:]]*"originos7-pd2609ma"' "$STAGE/.oneos_stage"; then
             echo "OriginOS on A05 AOSP: checking guest tethering compatibility"
             NETLOG="$STAGE/originos_tethering_compat.log"

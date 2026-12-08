@@ -162,6 +162,7 @@ def transform(root):
          '            "a05 policy:" in p -> PlainMessage("A05 compatibility patch failed",\n'
          '                "Android is still running. " + when {\n'
          '                    "host abi differs" in p -> "This Android build needs a different patch."\n'
+         '                    "originos needs the reviewed" in p -> "This OriginOS patch needs the reviewed A05-F Android build."\n' 
          '                    "at namespace" in p -> "The private preparation environment could not start."\n'
          '                    "at loop-device" in p || "at image-mount" in p -> "The ROM image could not be read."\n'
          '                    "at stock-framework" in p || "at image-read" in p -> "The original ROM framework could not be read."\n'
@@ -170,6 +171,9 @@ def transform(root):
          '                    "at outputs" in p || "at cleanup" in p -> "The prepared patch could not be verified."\n'
          '                    else -> "The verified patch files could not be prepared."\n'
          '                }, FixAction.SEND_REPORT, defaultLabel(FixAction.SEND_REPORT))\n'
+         '            "hyperos" in p && ("policy bridge:" in p || "unsupported host or stage" in p || "abi mismatch" in p) -> PlainMessage(\n'
+         '                "HyperOS compatibility check failed", "Android is still running. This system needs the exact supported host and verified patch files.",\n'
+         '                FixAction.SEND_REPORT, defaultLabel(FixAction.SEND_REPORT))\n'
          '            else -> PlainMessage("Couldn\'t switch", "Something didn\'t check out.')
     # The fork adds two explicit A05 regional profiles. Keep the inherited
     # independent phone-count assertion in sync, rather than skipping PlainTest.
@@ -184,6 +188,9 @@ def transform(root):
          '        check(policy, Images.FIND_N6, "A05 patch runner")\n'
          '        val abi = r("A05 policy: host ABI differs from reviewed Android 17 build")\n'
          '        assertTrue(abi.line, "different patch" in abi.line)\n'
+         '        val hyper = r("HyperOS China policy bridge: ABI mismatch; send the observed SHA-256 to the maintainer")\n'
+         '        assertEquals("HyperOS compatibility check failed", hyper.title)\n'
+         '        assertEquals(FixAction.SEND_REPORT, hyper.action)\n'
          '        // The started switch\'s own refusal, passed on by root since 0.4.96.')
     splash="app-android/app/src/full/res/values/strings_splash.xml"
     edit(splash,'<string name="splash_shutdown">Shutting down One UI</string>',
