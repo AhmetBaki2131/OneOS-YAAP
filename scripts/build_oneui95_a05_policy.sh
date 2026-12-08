@@ -13,7 +13,7 @@ BASES=${3:-}
 mkdir -p "$WORK"/{deps,src,classes,tool,dex,oneui95,ready/oneui95}
 get() {
     local hash=$1 path=$2 url=$3
-    curl -fLsS --retry 2 --max-time 180 "$url" -o "$path"
+    curl -fLsS --retry 2 --max-time 180 "$url" -o "$path" || return 1
     echo "$hash  $path" | sha256sum -c -
 }
 dep() { get "$1" "$WORK/deps/$(basename "$2")" "$3/$2"; }
@@ -61,7 +61,7 @@ base64 -d "$D/camera.delta.zst.b64" > "$WORK/camera.zst"
 echo "$cam_delta  $WORK/camera.zst" | sha256sum -c -
 zstd -q -d --patch-from="$WORK/oneui95/camera.base.dex" "$WORK/camera.zst" -o "$WORK/oneui95/camera.patch.dex"
 echo "$cam_patch  $WORK/oneui95/camera.patch.dex" | sha256sum -c -
-java -Xmx1g -cp "$CP" CameraReplayTest "$WORK/ready/oneui95/framework.jar" "$WORK/oneui95" "$WORK/camera-ready"
+java -Xmx1g -cp "$CP" CameraReplayTest "$WORK/ready/oneui95/framework.jar" "$WORK/oneui95" "$WORK/camera-ready" "$D/camera.classes.txt"
 mv "$WORK/camera-ready/framework.jar" "$WORK/ready/oneui95/framework.jar"
 # Native marshaling and Java dispatch must agree. The original guarded
 # five-field compatibility parcel already matches this AOSP host.

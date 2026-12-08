@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("runtime",ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py")
@@ -42,6 +43,34 @@ class OneUi95PreparationTests(unittest.TestCase):
         self.assertIn('libcameracompatbilityinfo.so',runtime.BLOCK)
         self.assertIn('093216e748eb55f47442ee8a5f909f1b7546eac938e2904a57d7b6811ba7bde1',runtime.BLOCK)
         self.assertIn('CameraReplayTest',(ROOT/"scripts"/"build_oneui95_a05_policy.sh").read_text())
+    def test_camera_replay_explicit_manifest(self):
+        # Exercise the exact CI invocation with separate source and work directories.
+        # The previous failure looked in the reconstructed DEX directory, which
+        # correctly contains no checked-in camera.classes.txt file.
+        build=(ROOT/"scripts"/"build_oneui95_a05_policy.sh").read_text()
+        invocations=[line for line in build.splitlines() if line.startswith("java ") and " CameraReplayTest " in line]
+        self.assertEqual(len(invocations),1)
+        runner=(ROOT/"scripts"/"CameraReplayTest.java").read_text()
+        self.assertIn("Files.readAllLines(Path.of(a[3]))",runner)
+        self.assertNotIn('delta.resolve("camera.classes.txt")',runner)
+        with tempfile.TemporaryDirectory() as tmp:
+            work=Path(tmp)
+            (work/"oneui95").mkdir()
+            self.assertFalse((work/"oneui95"/"camera.classes.txt").exists())
+            cmd=r"""
+set -eu
+D=$1; WORK=$2; CP=unused
+java() {
+    test "$#" -eq 8
+    test "$4" = CameraReplayTest
+    test -f "$8"
+    test "$8" = "$D/camera.classes.txt"
+    test "$6" = "$WORK/oneui95"
+    test ! -e "$6/camera.classes.txt"
+}
+"""
+            subprocess.run(["bash","-c",cmd+"\n"+invocations[0],"test",
+                            str(ROOT/"scripts"/"oneui95-policy-delta"),str(work)],check=True)
     def test_real_module_classpath(self):
         s=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
         for proof in ('mount_payload samsung.lifeguard com.samsung.android.lifeguard','framework-lifeguard.jar','service-lifeguard.jar','bootclasspath.pb','systemserverclasspath.pb','LIFEGUARD95','- LIFEGUARD95'):
