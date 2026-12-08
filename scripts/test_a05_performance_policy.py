@@ -1,5 +1,7 @@
 """Test the A05 performance policy without Android or real sysfs/mount writes."""
 import os
+import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +15,7 @@ import apply_a05_performance_policy as p
 import apply_a05_hardware_policy as h
 import a05_overlay_policy as overlay
 import a05_frame_hook_policy as frame
+import a05_native_pipeline as native
 
 def run(script, **env):
     return subprocess.run(["sh", "-c", script], text=True, capture_output=True,
@@ -72,6 +75,85 @@ resetprop_mock() { echo "$2=$3" >> "$WRITES"; }
                 A05_DONOR_IMAGE="originos7-pd2609ma", A05_DONOR_VIVO="1")
             self.assertEqual((tmp / "new").read_text(), "debug.hwui.renderer=skiagl\nro.hwui.use_vulkan=false\n")
             self.assertEqual((tmp / "ovr").read_text(), "")
+
+    def test_native_sf_cpu_profile_uses_existing_host_group_only(self):
+        example = {
+            "Profiles": [{"Name": "SFMainPolicy", "Actions": [
+                {"Name": "JoinCgroup", "Params": {"Controller": "cpuset", "Path": "foreground"}}]}],
+            "AggregateProfiles": [{"Name": "Other", "Profiles": ["SFMainPolicy"]}],
+        }
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / "source.json"
+            dest = Path(d) / "out.json"
+            source.write_text(json.dumps(example, indent=2) + "\n")
+            for group in ("sf", "foreground", "top-app", "system-background"):
+                run(native.TASK_PROFILE_FUNCTION + '\na05_add_sf_task_profile "$SRC" "$OUT" "$GROUP"',
+                    SRC=str(source), OUT=str(dest), GROUP=group)
+                result = json.loads(dest.read_text())
+                self.assertEqual(result["Profiles"][0], {
+                    "Name": "SFAsyncThreadedPolicy",
+                    "Actions": [{"Name": "JoinCgroup", "Params": {"Controller": "cpuset", "Path": group}}],
+                })
+                self.assertEqual(result["Profiles"][1:], example["Profiles"])
+                self.assertEqual(result["AggregateProfiles"], example["AggregateProfiles"])
+                self.assertEqual(json.loads(source.read_text()), example)
+            for group in ("../host", "l-background", "", 'sf";id'):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run(native.TASK_PROFILE_FUNCTION + '\na05_add_sf_task_profile "$SRC" "$OUT" "$GROUP"',
+                        SRC=str(source), OUT=str(dest), GROUP=group)
+            source.write_text(dest.read_text())
+            # Duplicate definitions must not be overwritten.
+            source.write_text(json.dumps({"Profiles": [{"Name": "SFAsyncThreadedPolicy"}]}, indent=2))
+            with self.assertRaises(subprocess.CalledProcessError):
+                run(native.TASK_PROFILE_FUNCTION + '\na05_add_sf_task_profile "$SRC" "$OUT" sf',
+                    SRC=str(source), OUT=str(dest))
+
+    def test_native_gpu_features_exact_versions_and_absences(self):
+        cap = ("verified\nfeature:android.hardware.vulkan.version=4198400\n"
+               "feature:android.hardware.vulkan.level=1\nfeature:android.hardware.opengles.aep")
+        lines = run(native.GRAPHICS_FEATURE_FUNCTIONS + "\na05_graphics_feature_lines",
+                    ONEOS_A05_NATIVE_GPU_FEATURES=cap)
+        root = ET.fromstring("<permissions>" + lines + "</permissions>")
+        self.assertEqual({node.attrib["name"]: node.attrib["version"] for node in root.findall("feature")}, {
+            "android.hardware.vulkan.version": "4198400",
+            "android.hardware.vulkan.level": "1", "android.hardware.opengles.aep": "0",
+        })
+        self.assertEqual({node.attrib["name"] for node in root.findall("unavailable-feature")}, {
+            "android.hardware.vulkan.compute", "android.software.vulkan.deqp.level",
+            "android.software.opengles.deqp.level",
+        })
+        for bad in ("", cap.replace("verified", "unknown"), cap + "\nfeature:android.hardware.vulkan.level=3",
+                    cap.replace("4198400", "999999999999"), cap.replace("4198400", "1x")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                run(native.GRAPHICS_FEATURE_FUNCTIONS + "\na05_graphics_feature_lines",
+                    ONEOS_A05_NATIVE_GPU_FEATURES=bad)
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / "source.xml"; dest = Path(d) / "result.xml"
+            source.write_text('<permissions>\n'
+                              '  <feature name="android.hardware.vulkan.version" version="4206592" />\n'
+                              '  <unavailable-feature name="android.hardware.opengles.aep" />\n'
+                              '  <feature name="android.hardware.camera" />\n'
+                              '</permissions>\n')
+            run(native.GRAPHICS_FEATURE_FUNCTIONS + '\na05_graphics_filter_xml "$SRC" "$OUT"',
+                SRC=str(source), OUT=str(dest))
+            self.assertEqual(dest.read_text(), '<permissions>\n  <feature name="android.hardware.camera" />\n</permissions>\n')
+            for text in ('<permissions>\n  <feature\n    name="android.hardware.vulkan.version" version="1" />\n</permissions>',
+                         '<permissions>\n  <feature name="android.hardware.vulkan.version" other="x" />\n</permissions>'):
+                source.write_text(text)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run(native.GRAPHICS_FEATURE_FUNCTIONS + '\na05_graphics_filter_xml "$SRC" "$OUT"',
+                        SRC=str(source), OUT=str(dest))
+
+    def test_native_pipeline_does_not_disable_graphics_or_touch_kernel(self):
+        src = p.patch_switch(h.patch_switch((ROOT / "OneOS-source/switcher/assets/oneos_switch.sh").read_text()))
+        self.assertLess(src.index("A05 native CPU/GPU pipeline: capture"), src.index('Executing Mount Hierarchy Preparation'))
+        self.assertIn('export ONEOS_A05_NATIVE_SF_GROUP ONEOS_A05_NATIVE_GPU_FEATURES', src)
+        self.assertIn('persist.graphics.egl debug.sf.enable_hwc_vds', p.GPU_COMPAT_BLOCK)
+        self.assertIn('${ONEOS_GUEST_A05_BLUR:-1}', p.GPU_COMPAT_BLOCK)
+        self.assertNotIn('echo 1 > /sys', native.PREPARE)
+        self.assertNotIn('mkdir /dev/cpuset', native.PREPARE)
+        self.assertNotIn('> /dev/cpuset', native.PREPARE)
+        self.assertNotIn('chmod 777', native.PREPARE)
 
     def test_gpu_compat_preserves_native_hardware_and_restores_blur(self):
         fake = r'''

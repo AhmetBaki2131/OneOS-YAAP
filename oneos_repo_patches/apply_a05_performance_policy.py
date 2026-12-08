@@ -6,6 +6,7 @@ from pathlib import Path
 from a05_donor_profile import DONOR_SCAN, HWUI_SELECTION
 from a05_overlay_policy import patch_prepare as patch_overlay_prepare
 from a05_frame_hook_policy import patch_prepare as patch_frame_hooks
+import a05_native_pipeline as native
 
 def replace_once(source, old, new):
     if source.count(old) != 1 or new in source:
@@ -66,12 +67,13 @@ GPU_COMPAT_BLOCK = r'''    A05_GPU_COMPAT_ACTIVE=0
                            ro.surface_flinger.wcg_composition_dataspace \
                            ro.surface_flinger.wcg_composition_pixel_format \
                            debug.stagefright.ccodec debug.stagefright.omx_default_rank \
-                           debug.stagefright.omx_default_rank.sw-audio media.settings.xml; do
+                           debug.stagefright.omx_default_rank.sw-audio media.settings.xml \
+                           persist.graphics.egl debug.sf.enable_hwc_vds; do
                     if drop_new "$key"; then
                         echo "A05 GPU/media: ignored donor-only hardware setting $key"
                     fi
                 done
-                if [ "${ONEOS_GUEST_A05_BLUR:-0}" != 1 ]; then
+                if [ "${ONEOS_GUEST_A05_BLUR:-1}" != 1 ]; then
                     key=ro.surface_flinger.supports_background_blur
                     drop_new "$key" || true
                     if grep -qxF "$key" "$HOST"; then
@@ -375,7 +377,7 @@ def embedded_shell(text):
 
 def patch_prepare(source):
     anchor = "# Nothing of the guest on One UI's own partitions (host_part_mounts, top)."
-    source = replace_once(source, anchor, GAMEWATCH_BLOCK + anchor)
+    source = replace_once(source, anchor, GAMEWATCH_BLOCK + native.PREPARE + anchor)
     # The legacy optional all-app pass starts after two minutes even while
     # actively using the phone. For this measured profile use ART Service's
     # native scheduler instead; do not touch other phones or guest images.
@@ -399,7 +401,7 @@ def patch_props(source):
         a05-f|a05-m)
             if [ "$A05_DONOR_IMAGE" = originos7-pd2609ma ] &&
                [ "$A05_DONOR_VIVO" = 1 ] && [ "$A05_HOST_GPU" = mali ] &&
-               [ "${ONEOS_GUEST_A05_BLUR:-0}" != 1 ]; then
+               [ "${ONEOS_GUEST_A05_BLUR:-1}" != 1 ]; then
                 A05_FORCE_BLUR=0
             fi
             ;;
@@ -418,6 +420,8 @@ def patch_props(source):
     fi''')
 
 def patch_switch(source):
+    native_anchor = 'echo "Preflight passed (ONEOS_APP=$APP, profile ${ONEOS_PROFILE:-none}, busybox $BB, resetprop $RP, mount namespace $SELF_NS)"'
+    source = replace_once(source, native_anchor, native_anchor + "\n" + native.HOST_CAPTURE)
     # Keep explicit full logs, but let foreground graphics and services win
     # CPU contention during the A05's expensive guest startup. nice execs
     # logcat, so the existing exact process-match/cleanup remains valid.
