@@ -2,7 +2,7 @@ name: Build & Publish OriginOS A05 Infinity-X Beta
 
 on:
   push:
-    branches: [ experimental/originos-a05-connectivity ]
+    branches: [ experimental/originos-a05-connectivity, experimental/oneui95-a05-preparation ]
   workflow_dispatch:
     inputs:
       release_notes:
@@ -203,9 +203,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s yaap/scripts -p test_a05_runtime_policy.py -v
+          python3 -m unittest discover -s yaap/scripts -p test_oneui95_a05_preparation.py -v
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH" \
             bash yaap/scripts/build_a05_runtime_policy.sh "$PWD/OneOS/switcher/assets/OneOSA05PolicyReplay.jar" "$SDK_ROOT"
+          JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH" \
+            bash yaap/scripts/build_oneui95_a05_policy.sh "$PWD/OneOS/switcher/assets/OneOSA05PolicyReplay.jar" "$SDK_ROOT"
           python3 yaap/oneos_repo_patches/apply_a05_runtime_policy.py --root "$PWD/OneOS" --check
           python3 yaap/oneos_repo_patches/apply_a05_runtime_policy.py --root "$PWD/OneOS"
           bash -n OneOS/switcher/assets/oneos_switch.sh
@@ -419,4 +422,5 @@ jobs:
         if: always()
         run: |
           rm -rf "$HOME/.oneos-release"
+
 

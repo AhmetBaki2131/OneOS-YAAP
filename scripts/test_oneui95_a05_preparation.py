@@ -1,0 +1,38 @@
+import base64
+import hashlib
+import importlib.util
+from pathlib import Path
+import subprocess
+import unittest
+ROOT=Path(__file__).resolve().parents[1]
+spec=importlib.util.spec_from_file_location("runtime",ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py")
+runtime=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runtime)
+class OneUi95PreparationTests(unittest.TestCase):
+    def test_exact_preflight_pins(self):
+        b=runtime.BLOCK
+        for s in ('oneui95','image-prebuilt','oneui95-runner.dex','samsung.lifeguard_payload.img','ready/oneui95/framework.jar','sha256sum -c framework.sha256','host ABI differs','6e1fd904e961bc3d93b6b7890d20c7ca287dfbec9858de2217104b1dc586fbab'):
+            self.assertIn(s,b)
+        self.assertLess(b.index('missing verified One UI 9.5 LifeGuard'),b.index('a05_rc=$?'))
+        for s in ('losetup -r','mount -t','setenforce','mknod','reboot'):
+            self.assertNotIn(s,b)
+        subprocess.run(['bash','-n'],input=b,text=True,check=True)
+    def test_deltas(self):
+        p=ROOT/"scripts"/"oneui95-policy-delta"
+        rows=[r.split() for r in (p/"pins.txt").read_text().splitlines()]
+        self.assertEqual({r[0] for r in rows},{"framework","services"})
+        for typ,original,base,delta,patch in rows:
+            for h in (original,base,delta,patch):self.assertRegex(h,r'^[0-9a-f]{64}$')
+            self.assertEqual(hashlib.sha256(base64.b64decode((p/(typ+".delta.zst.b64")).read_bytes())).hexdigest(),delta)
+    def test_real_module_classpath(self):
+        s=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
+        for proof in ('mount_payload samsung.lifeguard com.samsung.android.lifeguard','framework-lifeguard.jar','service-lifeguard.jar','bootclasspath.pb','systemserverclasspath.pb','LIFEGUARD95','- LIFEGUARD95'):
+            self.assertIn(proof,s)
+    def test_build_not_launch(self):
+        s=(ROOT/"scripts"/"build_oneui95_a05_policy.sh").read_text()
+        self.assertIn('OneUi95AbiCheck',s)
+        self.assertIn('OneUi95Build',s)
+        self.assertIn('zipalign" -c',s)
+        self.assertNotIn('adb shell',s)
+        self.assertNotIn('reboot',s)
+if __name__=="__main__":unittest.main()

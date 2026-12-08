@@ -19,12 +19,15 @@ A05_RUNTIME_SERVICES_SHA=''
 case "${ONEOS_PROFILE:-}" in
 a05-f|a05-m)
     a05_set=''
-    for a05_id in x9u-in-1105-sultra nothing-a pixelos; do
+    for a05_id in x9u-in-1105-sultra nothing-a pixelos oneui95; do
         if grep -Eq '"set"[[:space:]]*:[[:space:]]*"'"$a05_id"'"' "$STAGE/.oneos_stage"; then
             a05_set=$a05_id
             break
         fi
     done
+    if [ "$APP" = 1 ] && [ "$a05_set" = oneui95 ] && [ "$(getprop ro.build.version.sdk)" != 37 ]; then
+        refuse "A05 policy: One UI 9.5 requires reviewed Android 17 host"
+    fi
     if [ "$APP" = 1 ] && [ -n "$a05_set" ] && [ "$(getprop ro.build.version.sdk)" = 37 ]; then
         a05_sha() { "$BB" sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
         a05_hf=$(a05_sha /system/framework/framework.jar)
@@ -32,6 +35,14 @@ a05-f|a05-m)
         a05_hc=$(a05_sha /apex/com.android.tethering/javalib/service-connectivity.jar)
         echo "A05 policy: checking $a05_set on ${ONEOS_PROFILE}; host ABI $a05_hf $a05_hs $a05_hc"
         if [ "$a05_hf" = @HF@ ] && [ "$a05_hs" = @HS@ ] && [ "$a05_hc" = @HC@ ]; then
+            if [ "$a05_set" = oneui95 ]; then
+                [ -f "$STAGE/samsung.lifeguard_payload.img" ] &&
+                    [ "$(a05_sha "$STAGE/samsung.lifeguard_payload.img")" = a34476a1ddd596b3fc070be118b3bc3736100ab7f9ae9b671b07d8cae70f168d ] &&
+                    awk '$2 == "samsung.lifeguard_payload.img" {f=1} END {exit !f}' "$SUMS" ||
+                    refuse "A05 policy: missing verified One UI 9.5 LifeGuard; prepare again"
+                [ "$(a05_sha "$STAGE/framework_patched.jar")" = 6e1fd904e961bc3d93b6b7890d20c7ca287dfbec9858de2217104b1dc586fbab ] ||
+                    refuse "A05 policy: unreviewed One UI 9.5 framework guard"
+            fi
             # Stages from an older app cannot run an unlisted helper.
             awk '$2 == "OneOSA05PolicyReplay.jar" { f=1 } END { exit !f }' "$SUMS" ||
                 refuse "A05 policy: signed replay tool missing; prepare again"
@@ -44,7 +55,7 @@ a05-f|a05-m)
             for a05_old in "$STAGE"/tmp/a05-policy.*; do
                 [ -d "$a05_old" ] && [ ! -L "$a05_old" ] && root_only "$a05_old" || continue
                 awk -v p="$a05_old" '$5 == p || index($5,p "/") == 1 { f=1 } END { exit !f }' /proc/self/mountinfo && continue
-                rm -f "$a05_old"/framework.jar "$a05_old"/services.jar "$a05_old"/framework.base.dex "$a05_old"/framework.patch.dex "$a05_old"/services.base.dex "$a05_old"/services.patch.dex "$a05_old"/preimage.dex "$a05_old"/rebuilt.dex "$a05_old"/stock.sha "$a05_old"/replay.step "$a05_old"/runner.dex "$a05_old"/services.sha256 "$a05_old"/stock-framework.jar
+                rm -f "$a05_old"/framework.jar "$a05_old"/services.jar "$a05_old"/framework.base.dex "$a05_old"/framework.patch.dex "$a05_old"/services.base.dex "$a05_old"/services.patch.dex "$a05_old"/preimage.dex "$a05_old"/rebuilt.dex "$a05_old"/stock.sha "$a05_old"/replay.step "$a05_old"/runner.dex "$a05_old"/services.sha256 "$a05_old"/framework.sha256 "$a05_old"/stock-framework.jar
                 rmdir "$a05_old"/image "$a05_old" 2>/dev/null || true
             done
             A05_RUNTIME_POLICY_DIR=$("$BB" mktemp -d "$STAGE/tmp/a05-policy.XXXXXX") ||
@@ -59,7 +70,15 @@ set -eu
 bb=$1; stage=$2; work=$3; set_id=$4
 checkpoint() { printf '%s\n' "$1" > "$work/replay.step"; echo "A05 policy: $1 ($set_id)"; }
 checkpoint extract
-"$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" classes.dex > "$work/runner.dex"
+if [ "$set_id" = oneui95 ]; then
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" oneui95-runner.dex > "$work/runner.dex"
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" ready/oneui95/framework.jar > "$work/framework.jar"
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" ready/oneui95/framework.sha256 > "$work/framework.sha256"
+    awk 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == "framework.jar" { ok=1 } END { exit !ok || NR != 1 }' "$work/framework.sha256"
+    (cd "$work" && "$bb" sha256sum -c framework.sha256)
+else
+    "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" classes.dex > "$work/runner.dex"
+fi
 [ -s "$work/runner.dex" ] || exit 3
 chmod 444 "$work/runner.dex"
 "$bb" unzip -p "$stage/OneOSA05PolicyReplay.jar" "ready/$set_id/services.jar" > "$work/services.jar"
@@ -68,7 +87,11 @@ awk 'NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 == "services.jar" { 
 (cd "$work" && "$bb" sha256sum -c services.sha256)
 checkpoint runtime-start
 [ -x /system/bin/app_process64 ] || exit 3
-CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx512m -Djava.io.tmpdir="$work" /system/bin OneOSA05PolicyReplay "$stage/OneOSA05PolicyReplay.jar" "$set_id" "$stage/system.raw" "$stage/services_patched.jar" "$work" image-framework-only
+if [ "$set_id" = oneui95 ]; then
+    CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx512m -Djava.io.tmpdir="$work" /system/bin OneUi95PolicyReplay "$stage/OneOSA05PolicyReplay.jar" "$stage/system.raw" "$stage/services_patched.jar" "$work" image-prebuilt
+else
+    CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx512m -Djava.io.tmpdir="$work" /system/bin OneOSA05PolicyReplay "$stage/OneOSA05PolicyReplay.jar" "$set_id" "$stage/system.raw" "$stage/services_patched.jar" "$work" image-framework-only
+fi
 rm -f "$work/runner.dex"
 checkpoint outputs
 [ -s "$work/framework.jar" ] && [ -s "$work/services.jar" ] && [ -s "$work/stock.sha" ] || exit 3
@@ -87,10 +110,10 @@ A05POLICY
                 [ "${#a05_hash}" = 64 ] || refuse "A05 policy: incomplete replay"
             done
             A05_RUNTIME_POLICY_READY=1
-            echo "A05 policy: READY ($a05_set) stock framework and prebuilt guarded services verified before host stop"
+            echo "A05 policy: READY ($a05_set) verified framework and guarded services ready before host stop"
         else
             echo "A05 policy: SKIPPED ($a05_set) host ABI differs from reviewed Android 17 build"
-            [ "$a05_hc" != @HC@ ] || refuse "A05 policy: host ABI differs from reviewed Android 17 build"
+            [ "$a05_set" != oneui95 ] && [ "$a05_hc" != @HC@ ] || refuse "A05 policy: host ABI differs from reviewed Android 17 build"
         fi
     fi
     ;;
@@ -125,7 +148,7 @@ FRAMEWORK = r'''if [ "${A05_RUNTIME_POLICY_READY:-0}" = 1 ]; then
     $BB umount -l "$ROOTFS/system/framework/framework.jar" 2>/dev/null || true
     $BB mount --bind "$A05_RUNTIME_POLICY_DIR/framework.jar" "$ROOTFS/system/framework/framework.jar" || exit 3
     [ "$(stat -c %d:%i "$ROOTFS/system/framework/framework.jar")" = "$(stat -c %d:%i "$A05_RUNTIME_POLICY_DIR/framework.jar")" ] || exit 3
-    echo "A05 policy: APPLIED; stock framework and prebuilt guarded services mounted"
+    echo "A05 policy: APPLIED; verified framework and guarded services mounted"
 elif [ "$ORIGINOS_A05_POLICY" = 1 ]; then'''
 
 def once(s,a,b):
@@ -148,7 +171,7 @@ def transform(root):
     edit(rootsh,'OneOSEdmStub.dex oneos_btaudio','OneOSEdmStub.dex '+ASSET+' oneos_btaudio')
     # Allow the bounded replay to finish before the launch UI receives a verdict.
     edit(rootsh,'    verdict=$(switch_verdict "$sid" "$STAGE/takeover_app.log" 90)',
-         '    verdict_seconds=90\n    case "$M_PROFILE:$M_SET" in\n        a05-f:x9u-in-1105-sultra|a05-m:x9u-in-1105-sultra|a05-f:nothing-a|a05-m:nothing-a|a05-f:pixelos|a05-m:pixelos) verdict_seconds=240 ;;\n    esac\n    verdict=$(switch_verdict "$sid" "$STAGE/takeover_app.log" "$verdict_seconds")')
+         '    verdict_seconds=90\n    case "$M_PROFILE:$M_SET" in\n        a05-f:x9u-in-1105-sultra|a05-m:x9u-in-1105-sultra|a05-f:nothing-a|a05-m:nothing-a|a05-f:pixelos|a05-m:pixelos|a05-f:oneui95|a05-m:oneui95) verdict_seconds=240 ;;\n    esac\n    verdict=$(switch_verdict "$sid" "$STAGE/takeover_app.log" "$verdict_seconds")')
     edit(gradle,'    "OneOSEdmStub.dex" to File(repoRoot, "switcher/assets/OneOSEdmStub.dex"),',
         '    "OneOSEdmStub.dex" to File(repoRoot, "switcher/assets/OneOSEdmStub.dex"),\n    "'+ASSET+'" to File(repoRoot, "switcher/assets/'+ASSET+'"),')
     edit(test,'"OneOSEdmStub.dex", "OneOSOverlayDimen.dex"','"OneOSEdmStub.dex", "'+ASSET+'", "OneOSOverlayDimen.dex"')
@@ -156,6 +179,60 @@ def transform(root):
     edit(switch,anchor,BLOCK+anchor)
     edit(prepare,'guarded_services="$STAGE/services_patched.jar"\n','guarded_services="$STAGE/services_patched.jar"\n'+SERVICE)
     edit(prepare,'if [ "$ORIGINOS_A05_POLICY" = 1 ]; then\n    [ -f "$ROOTFS/system/framework/framework.jar" ]',FRAMEWORK+'\n    [ -f "$ROOTFS/system/framework/framework.jar" ]')
+
+    # Exact Samsung donor module needed by SystemServiceRegistry and system_server.
+    life_hash="a34476a1ddd596b3fc070be118b3bc3736100ab7f9ae9b671b07d8cae70f168d"
+    modelset="app-android/core/model/src/main/kotlin/com/fahadali/oneos/core/model/PackageSets.kt"
+    modeltest="app-android/core/model/src/test/kotlin/com/fahadali/oneos/core/model/PackageSetsTest.kt"
+    edit(modelset,'    val ONEUI95 = PackageSet(', '    private val LIFEGUARD95 = PackageFile("samsung.lifeguard_payload.img", FileRole.APEX_PAYLOAD)\n\n    val ONEUI95 = PackageSet(')
+    edit(modelset,'+ CAM95_FW + SHELL95,','+ CAM95_FW + SHELL95 + LIFEGUARD95,')
+    edit(modelset,'+ 58981151L + 372_736L,','+ 58981151L + 372_736L + 274_432L,')
+    edit(modelset,'(ONEUI95.files - CAM95_FW.toSet()),','(ONEUI95.files - CAM95_FW.toSet() - LIFEGUARD95),')
+    edit(modelset,'ONEUI95.approxBytes + 333_304_867L','ONEUI95.approxBytes - 274_432L + 333_304_867L')
+    edit(modelset,'(ONEUI95.files - CAM95_FW.toSet() - SHELL95)','(ONEUI95.files - CAM95_FW.toSet() - SHELL95 - LIFEGUARD95)')
+    edit(modelset,'ONEUI95.approxBytes - 372_736L','ONEUI95.approxBytes - 274_432L - 372_736L')
+    edit(modeltest,'assertEquals(41, oneui.files.size)','assertEquals(42, oneui.files.size)')
+    edit(modeltest,'assertEquals(23, oneui.files.count { it.role == FileRole.APEX_PAYLOAD })','assertEquals(24, oneui.files.count { it.role == FileRole.APEX_PAYLOAD })\n        assertEquals(FileRole.APEX_PAYLOAD, oneui.file("samsung.lifeguard_payload.img")?.role)')
+    for manifest in ("app-android/packages/oneui95.sha256","app-android/core/model/src/test/resources/packages/oneui95.sha256"):
+        p=root/manifest
+        source=p.read_text()
+        if "samsung.lifeguard_payload.img" in source: raise ValueError("duplicate LifeGuard manifest entry")
+        changes[p]=source.rstrip()+"\n"+life_hash+"  samsung.lifeguard_payload.img\n"
+    edit(prepare,"# One UI guests: One UI's carrier configuration",
+         '''# A05 One UI 9.5 requires the exact donor LifeGuard APEX, not a fake initializer.
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        if [ "$ONEUI95_IMAGE" = 1 ] && [ "$A17_ON_A16" != 1 ]; then
+            [ -f "$STAGE/samsung.lifeguard_payload.img" ] || { echo "ERROR: A05 LifeGuard payload missing"; exit 3; }
+            mount_payload samsung.lifeguard com.samsung.android.lifeguard
+            lg="$ROOTFS/apex/com.samsung.android.lifeguard"
+            [ -r "$lg/javalib/framework-lifeguard.jar" ] &&
+                [ -r "$lg/javalib/service-lifeguard.jar" ] &&
+                [ -r "$lg/etc/classpaths/bootclasspath.pb" ] &&
+                [ -r "$lg/etc/classpaths/systemserverclasspath.pb" ] &&
+                grep -q "^com.samsung.android.lifeguard " "$STAGE/payload_loops" ||
+                { echo "ERROR: A05 verified LifeGuard module not mounted"; exit 3; }
+            echo "A05 One UI 9.5: exact LifeGuard APEX staged"
+        fi ;;
+esac
+# One UI guests: One UI's carrier configuration''')
+    start="switcher/assets/guest_start.sh"
+    edit(start,'# OneOS: every guest process, not just zygote, needs the guest class paths:',
+         '''# A05 One UI 9.5: require real donor class paths before zygote, instead of crashing Android.
+case "${ONEOS_PROFILE:-}" in
+    a05-f|a05-m)
+        if grep -qx 'ro.build.PDA=S948BXXU6ZZKU' /system/build.prop; then
+            case ":${BOOTCLASSPATH:-}:" in
+                *:/apex/com.samsung.android.lifeguard/javalib/framework-lifeguard.jar:*) ;;
+                *) echo "ERROR: A05 LifeGuard boot class path absent"; exit 3 ;;
+            esac
+            case ":${SYSTEMSERVERCLASSPATH:-}:${STANDALONE_SYSTEMSERVER_JARS:-}:" in
+                *:/apex/com.samsung.android.lifeguard/javalib/service-lifeguard.jar:*) ;;
+                *) echo "ERROR: A05 LifeGuard server class path absent"; exit 3 ;;
+            esac
+        fi ;;
+esac
+# OneOS: every guest process, not just zygote, needs the guest class paths:''')
     plain="app-android/core/model/src/main/kotlin/com/fahadali/oneos/core/model/Plain.kt"
     plain_test="app-android/core/model/src/test/kotlin/com/fahadali/oneos/core/model/PlainTest.kt"
     edit(plain,'            else -> PlainMessage("Couldn\'t switch", "Something didn\'t check out.',
@@ -204,4 +281,5 @@ if __name__=="__main__":
     for path,source in transform(a.root).items():
         if not a.check:path.write_text(source)
         print("CHECK" if a.check else "PATCH",path)
+
 
