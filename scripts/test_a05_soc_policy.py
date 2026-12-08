@@ -88,6 +88,39 @@ rp() { printf '%s=%s\\n' "$2" "$3" >> "$WRITES"; }
                 self.assertEqual((t/"ovr").read_text(), k+"=1\n" if enabled and present else "")
                 self.assertEqual((t/"new").read_text(), "" if enabled and present else k+("=0\n" if enabled else "=1\n"))
 
+    def test_oxygen_backend_uses_current_g52_evidence_not_g99(self):
+        with tempfile.TemporaryDirectory() as d:
+            t=Path(d)
+            marker=t/".oneos_stage"
+            marker.write_text('{\n  "image": "oxygenos16-cph2745",\n  "set": "oxygen16"\n}\n')
+            sf=t/"display_sf_host.txt"
+            base=dict(os.environ, STAGE=d, A05_DONOR_IMAGE="oxygenos16-cph2745",
+                      A05_DONOR_OPLUS="1", A05_HOST_GPU="mali", ONEOS_PROFILE="a05-f")
+            base.pop("ONEOS_GUEST_RE_BACKEND",None)
+            base.pop("ONEOS_GUEST_RE_RETRY",None)
+            g52="GLES: ARM, Mali-G52 MC2, OpenGL ES 3.2\nvulkan_renderengine: false\n"
+            for props, dump, expected in [
+                ({},g52,"skiaglthreaded"),
+                ({"ONEOS_PROFILE":"a05-m"},g52,"skiaglthreaded"),
+                ({"ONEOS_PROFILE":"a15"},g52,"upstream"),
+                ({"A05_DONOR_IMAGE":"originos7-pd2609ma"},g52,"upstream"),
+                ({"A05_DONOR_OPLUS":"0"},g52,"upstream"),
+                ({"A05_HOST_GPU":"adreno"},g52,"upstream"),
+                ({"ONEOS_GUEST_RE_RETRY":"1"},g52,"upstream"),
+                ({"ONEOS_GUEST_RE_BACKEND":"skiavkthreaded"},g52,"skiavkthreaded"),
+                ({},g52.replace("G52","G57"),""),
+                ({},g52.replace("false","true"),""),
+                ({},"",""),
+            ]:
+                with self.subTest(props=props,dump=dump):
+                    sf.write_text(dump)
+                    code='REV=upstream\n'+s.OXYGEN_BACKEND+'\nREV=${ONEOS_GUEST_RE_BACKEND-$REV}\nprintf "selected=%s\\n" "$REV"'
+                    r=subprocess.check_output(["sh","-c",code],text=True,env=base|props)
+                    self.assertEqual(r.splitlines()[-1],"selected="+expected)
+            marker.write_text('  "set": "originos"\n')
+            sf.write_text(g52)
+            self.assertIn("selected=upstream",subprocess.check_output(["sh","-c",code],text=True,env=base))
+    
     def test_qti_worker_gate(self):
         src=s.patch_start((ROOT/"OneOS-source/switcher/assets/guest_start.sh").read_text())
         start=src.index("A05_QTI_CALL_WORKER=1")

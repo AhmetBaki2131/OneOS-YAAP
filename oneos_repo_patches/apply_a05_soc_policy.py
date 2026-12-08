@@ -53,11 +53,47 @@ RETRY_BLOCK = r'''    # A05 never has an Adreno/KGSL GPU. A missing property sti
 '''
 
 
+# Upstream's A34 OxygenOS path chooses Vulkan to avoid its Adreno-only GL
+# retry hang. A16 4G also boots ColorOS with Vulkan, but those are different
+# Mali generations (G57 vs A05 G52). Select the A05 Oplus OxygenOS backend
+# from the *current host* SurfaceFlinger evidence, not the reference model.
+# Do not change Vulkan capability, application HWUI or any physical mode.
+OXYGEN_BACKEND = r'''    case "${ONEOS_PROFILE:-}" in
+        a05-f|a05-m)
+            if [ "${A05_DONOR_IMAGE:-}" = oxygenos16-cph2745 ] &&
+               [ "${A05_DONOR_OPLUS:-0}" = 1 ] &&
+               [ "${A05_HOST_GPU:-}" = mali ] &&
+               [ "${ONEOS_GUEST_RE_RETRY:-0}" != 1 ] &&
+               grep -Eq '^[[:space:]]*"set":[[:space:]]*"oxygen16"[[:space:]]*,?[[:space:]]*$' "$STAGE/.oneos_stage" 2>/dev/null; then
+                # The current switch captured this before stopping the host.
+                # GL evidence is explicit; a flag alone is not a Vulkan test.
+                a05_sf="$STAGE/display_sf_host.txt"
+                if [ -f "$a05_sf" ] && [ ! -L "$a05_sf" ] &&
+                   grep -Eq '^GLES:.*Mali-G52.*OpenGL ES' "$a05_sf" &&
+                   grep -Eq '^[[:space:]]*vulkan_renderengine: false[[:space:]]*$' "$a05_sf"; then
+                    REV=skiaglthreaded
+                    echo "A05 OxygenOS: reuse working host Mali-G52 hardware GL rendering (upstream non-Adreno retry workaround retained)"
+                else
+                    # G99/A34 working Vulkan is not proof for the G52.
+                    # Preserve the donor's choice when host evidence is absent.
+                    REV=""
+                    echo "A05 OxygenOS: no verified current host GL backend; donor choice retained"
+                fi
+            fi
+            ;;
+    esac
+'''
+
+
 def patch_props(source):
     source = replace_once(source, '    awk -v hostfile="$HOST" \'',
         '    awk -v hostfile="$HOST" -v a05="${ONEOS_PROFILE:-}" \'')
     source = replace_once(source, '            if (key ~ /_for_attestation$/) next\n',
         '            if (key ~ /_for_attestation$/) next\n' + SOC_PROPERTY_FILTER)
+    # Use the signed OxygenOS ID (upstream's legacy "oxygenos" check misses
+    # oxygenos16-cph2745). Apply after upstream policy, before explicit override.
+    anchor = '    REV=${ONEOS_GUEST_RE_BACKEND-$REV}'
+    source = replace_once(source, anchor, OXYGEN_BACKEND + anchor)
     # Host platform props may be empty on Infinity-X. Do not invent a SoC
     # value or allow the donor to supply one; use the verified device profile
     # to select the existing MediaTek Bluetooth recovery/quirk paths.
