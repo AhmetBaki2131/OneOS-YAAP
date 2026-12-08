@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,6 +112,64 @@ Cooling devices:
         # A05 keeps real thermal controller rather than rewriting its clocks.
         self.assertIn("HEAT_CAP=0; GUEST_THERMAL_MAP=0", source)
         self.assertIn("native HAL/kernel limits retained", source)
+        self.assertIn("A05_LOG_PREFIX='nice -n 5'", source)
+        self.assertIn('"$A05_LOG_PREFIX logcat -b all -v threadtime', source)
+        self.assertIn('"$A05_LOG_PREFIX logcat -b main,system,crash,events,radio', source)
+
+    def test_skin_selection_and_warm_limit(self):
+        for kernel, hal, expected in [
+            ("43.51", "", "43.51 kernel"),
+            ("43.51", "38.1", "43.51 kernel"),
+            ("41.51", "44.2", "44.2 HAL"),
+            ("NaN", "41.9", "41.9 HAL"),
+            ("999", "-1", ""),
+        ]:
+            self.assertEqual(run(p.THERMAL_FUNCTIONS + '\na05_pick_skin "$K" "$H"', K=kernel, H=hal).strip(), expected)
+        for skin, warm, hot in [("41.999", False, False), ("42", True, False), ("47.999", True, False), ("48", True, True), ("NaN", False, False)]:
+            result = run(p.THERMAL_FUNCTIONS + '\na05_warm "$T" && echo warm; a05_hot "$T" && echo hot; :', T=skin)
+            self.assertEqual("warm" in result, warm)
+            self.assertEqual("hot" in result, hot)
+
+    def test_fast_charge_check_is_read_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            battery = Path(d) / "sys/class/power_supply/battery"
+            battery.mkdir(parents=True)
+            block = p.THERMAL_FUNCTIONS.replace("/sys/", d + "/sys/")
+            for status, direct, typ, expected in [
+                ("Charging", "1", "PDIC_APDO", True),
+                ("Charging", "0", "PDIC_APDO", True),
+                ("Charging", "1", "USB", True),
+                ("Charging", "0", "USB", False),
+                ("Discharging", "1", "PDIC_APDO", False),
+                ("Charging", "", "", False),
+            ]:
+                fields = {"status": status, "direct_charging_status": direct, "charging_type": typ}
+                for node, val in fields.items():
+                    (battery / node).write_text(val)
+                self.assertEqual(run(block + '\nif a05_fast_charging; then echo yes; else echo no; fi').strip(), "yes" if expected else "no")
+                for node, val in fields.items():
+                    self.assertEqual((battery / node).read_text(), val)
+
+    def test_optional_diagnostic_gate_requires_fresh_cool_sample(self):
+        with tempfile.TemporaryDirectory() as d:
+            marker = Path(d) / "cool"
+            now = int(time.time())
+            for profile, snapshot, permit, expected in [
+                ("a05-f", "20", str(now), "0"),
+                ("a05-m", "40", str(now), "0"),
+                ("a05-f", "90", str(now), "1"),
+                ("a05-f", "final", str(now), "1"),
+                ("a05-f", "90", str(now - 30), "0"),
+                ("a05-f", "90", str(now + 60), "0"),
+                ("a05-f", "90", "bad", "0"),
+                ("a05-f", "90", None, "0"),
+                ("s24", "20", None, "1"),
+            ]:
+                marker.unlink(missing_ok=True)
+                if permit is not None:
+                    marker.write_text(permit)
+                shell = 'sh -c "' + p.embedded_shell(p.DIAG_GATE + '\necho "$a05_run_diag"') + '"'
+                self.assertEqual(run(shell, a05_battery_profile=profile, a05_sample_dir=d, dname=snapshot).splitlines()[-1], expected)
 
     def test_thermal_worker_verified_session_and_actual_nested_shell(self):
         with tempfile.TemporaryDirectory() as d:
@@ -146,12 +205,13 @@ Cooling devices:
                 ("child", "100", "50.608", True, "", "", False),
                 ("host", "200", "50.608", True, "", "", False),
                 ("guest", "200", "47.9", True, "", "", True),
+                ("guest", "200", "41.9", True, "", "", True),
                 ("guest", "200", "NaN", True, "", "", True),
                 ("guest", "200", "50.608", False, "", "", False),
                 ("guest", "200", "42.0", True, "49852", "49.852 kernel", False),
             ]:
                 with self.subTest(ns=ns, skin=skin, fresh=fresh, kernel=kernel):
-                    for f in (mark / "hot", tmp / "data/oneos_rec_stop", tmp / "calls"):
+                    for f in (mark / "hot", mark / "cool", tmp / "data/oneos_rec_stop", tmp / "calls"):
                         f.unlink(missing_ok=True)
                     (tmp / "tmp/a05_thermal_session").write_text(str(mark) if fresh else "different-session")
                     (zone / "type").write_text("mtktsAP\n" if kernel else "mtktscpu\n")
@@ -165,6 +225,7 @@ Cooling devices:
                         CALLS=str(tmp / "calls"), PATH=str(mock) + ":" + os.environ["PATH"])
                     self.assertEqual((mark / "hot").read_text().strip() if (mark / "hot").exists() else "", expect)
                     self.assertEqual((tmp / "calls").exists(), calls)
+                    self.assertEqual((mark / "cool").exists(), skin == "41.9")
 
     def test_battery_snapshot_is_read_only_and_namespace_shell_safe(self):
         with tempfile.TemporaryDirectory() as d:

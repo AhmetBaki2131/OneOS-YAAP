@@ -111,6 +111,26 @@ THERMAL_FUNCTIONS = r"""a05_hal_skin() {
 a05_hot() {
     printf '%s\n' "$1" | awk '/^[0-9]+([.][0-9]+)?$/ && $1 >= 48 && $1 <= 100 {hot=1} END {exit !hot}'
 }
+a05_warm() {
+    printf '%s\n' "$1" | awk '/^[0-9]+([.][0-9]+)?$/ && $1 >= 42 && $1 <= 100 {warm=1} END {exit !warm}'
+}
+a05_pick_skin() {
+    # Preserve the hottest verified reading even when the other source is
+    # absent or its Binder query fails. Output the value and its provenance.
+    awk -v k="$1" -v h="$2" 'BEGIN {
+        vk=(k ~ /^[0-9]+([.][0-9]+)?$/ && k+0 <= 100)
+        vh=(h ~ /^[0-9]+([.][0-9]+)?$/ && h+0 <= 100)
+        if (vk && (!vh || k+0 >= h+0)) print k, "kernel"
+        else if (vh) print h, "HAL"
+    }'
+}
+a05_fast_charging() {
+    # Read-only Samsung charger state; never change the charger or its limits.
+    a05_chg=/sys/class/power_supply/battery
+    [ "$(timeout 2 cat "$a05_chg/status" 2>/dev/null)" = Charging ] || return 1
+    [ "$(timeout 2 cat "$a05_chg/direct_charging_status" 2>/dev/null)" = 1 ] ||
+        [ "$(timeout 2 cat "$a05_chg/charging_type" 2>/dev/null)" = PDIC_APDO ]
+}
 a05_kernel_skin() {
     # MediaTek A05 HAL identified mtktsAP as SKIN. Only use the exact
     # matching Linux thermal-zone type, if present, in millidegrees C.
@@ -183,19 +203,30 @@ a05_session_live() {
     [ "$(cat "$a05_stage/guest_mntns" 2>/dev/null)" = "$a05_ns" ]
 }
 while a05_session_live; do
-    a05_skin=$(a05_kernel_skin)
-    a05_source=kernel
-    if ! a05_hot "$a05_skin"; then
-        a05_skin=$(a05_guest_skin)
-        a05_source=HAL
+    # A snapshot may run only on a positively cool observation. Invalidate
+    # the previous permit before reading, not after a possibly slow HAL call.
+    rm -f "$a05_sample_dir/cool"
+    a05_k=$(a05_kernel_skin)
+    a05_h=''
+    if ! a05_hot "$a05_k"; then
+        a05_h=$(a05_guest_skin)
     fi
+    a05_observation=$(a05_pick_skin "$a05_k" "$a05_h")
+    a05_skin=${a05_observation%% *}
     a05_session_live || exit 0
     if a05_hot "$a05_skin"; then
         # Unique per-session root-only directory. No property writes or
         # competing return script; the one existing watcher owns teardown.
-        printf '%s %s\n' "$a05_skin" "$a05_source" > "$a05_sample_dir/hot.tmp" &&
+        printf '%s\n' "$a05_observation" > "$a05_sample_dir/hot.tmp" &&
             mv "$a05_sample_dir/hot.tmp" "$a05_sample_dir/hot"
         exit 0
+    fi
+    a05_fast=0; a05_fast_charging && a05_fast=1
+    a05_session_live || exit 0
+    printf '%s A05 skin monitor: %s fast_charging=%s\n' "$(date '+%F %T')" "${a05_observation:-unavailable}" "$a05_fast" >> "$a05_stage/auto_return.log"
+    if [ -n "$a05_observation" ] && ! a05_warm "$a05_skin" && [ "$a05_fast" = 0 ]; then
+        date +%s > "$a05_sample_dir/cool.tmp" &&
+            mv "$a05_sample_dir/cool.tmp" "$a05_sample_dir/cool"
     fi
     a05_battery_snapshot session >> "$a05_stage/auto_return.log"
     sleep 10
@@ -206,6 +237,24 @@ THERMAL_REQUEST = r"""if { [ -z "$req" ] || [ "$req" = ksud:soft-reboot ]; } && 
     echo "$(date) A05 thermal precaution: skin $(cat "$a05_sample_dir/hot") C; returning to Android"
     req=thermal:a05-skin
 fi"""
+
+DIAG_GATE = r"""a05_run_diag=1
+case "$a05_battery_profile" in
+    a05-f|a05-m)
+        a05_checked=''
+        [ -n "$a05_sample_dir" ] && a05_checked=$(cat "$a05_sample_dir/cool" 2>/dev/null)
+        # Never trust an old permit, including one left by a failed monitor.
+        a05_now=$(date +%s)
+        case "$a05_checked" in
+            ''|*[!0-9]*) a05_checked=0 ;;
+        esac
+        if { [ "$dname" != 90 ] && [ "$dname" != final ]; } ||
+           [ "$a05_checked" -gt "$a05_now" ] ||
+           [ "$a05_checked" -lt "$((a05_now - 25))" ]; then
+            a05_run_diag=0
+            [ -z "$dname" ] || echo "$(date) A05: skipped optional diagnostic snapshot $dname (early boot or not confirmed cool)"
+        fi ;;
+esac"""
 
 def embedded_shell(text):
     # Existing diagnostics worker is inside a double-quoted sh -c literal.
@@ -234,6 +283,17 @@ def patch_props(source):
     fi''')
 
 def patch_switch(source):
+    # Keep explicit full logs, but let foreground graphics and services win
+    # CPU contention during the A05's expensive guest startup. nice execs
+    # logcat, so the existing exact process-match/cleanup remains valid.
+    source = replace_once(source, 'LOGCAT_HEAD=0', r'''LOGCAT_HEAD=0
+A05_LOG_PREFIX=''
+case "$ONEOS_PROFILE" in a05-f|a05-m) A05_LOG_PREFIX='nice -n 5' ;; esac''')
+    for buffers in ("all", "main,system,crash,events,radio"):
+        old = f'"logcat -b {buffers} -v threadtime -f $LOGS/boot.log'
+        source = replace_once(source, old, f'"$A05_LOG_PREFIX logcat -b {buffers} -v threadtime -f $LOGS/boot.log')
+    source = replace_once(source, '$BB setsid logcat -b all -v threadtime -f $LOGS/boot.log',
+                          '$BB setsid $A05_LOG_PREFIX logcat -b all -v threadtime -f $LOGS/boot.log')
     # Type 3 is Android Thermal HAL SKIN; MediaTek's real label is mtktsAP.
     # Read the hottest valid type-3 value. Never use CPU temperature as skin.
     # The two diagnostic readers only; leave other devices' heat worker alone.
@@ -267,11 +327,23 @@ esac
     source = replace_once(source, anchor, THERMAL_FUNCTIONS + r"""
 case "${ONEOS_PROFILE:-}" in
     a05-f|a05-m)
-        a05_pre_skin=$(a05_kernel_skin)
-        if ! a05_hot "$a05_pre_skin"; then
-            a05_pre_skin=$(timeout 8 /system/bin/dumpsys -t 5 thermalservice 2>/dev/null | a05_hal_skin)
+        # 1acc6d242de69294: while PPS charging, the guest reached 48.063 C
+        # in four minutes and had to return via a reboot. Don't start a
+        # demanding takeover on a warm device or during active fast charge.
+        if a05_fast_charging; then
+            refuse "A05 thermal precaution: fast charging is active. Unplug and let the phone cool before switching."
         fi
-        if a05_hot "$a05_pre_skin"; then
+        a05_pre_k=$(a05_kernel_skin)
+        a05_pre_h=''
+        if ! a05_hot "$a05_pre_k"; then
+            a05_pre_h=$(timeout 8 /system/bin/dumpsys -t 5 thermalservice 2>/dev/null | a05_hal_skin)
+        fi
+        a05_pre_observation=$(a05_pick_skin "$a05_pre_k" "$a05_pre_h")
+        a05_pre_skin=${a05_pre_observation%% *}
+        if [ -z "$a05_pre_observation" ]; then
+            refuse "A05 thermal precaution: skin sensor unavailable. Can't verify that the phone is cool."
+        fi
+        if a05_warm "$a05_pre_skin"; then
             refuse "A05 thermal precaution: skin $a05_pre_skin C. Let the phone cool before switching."
         fi
         ;;
@@ -342,6 +414,15 @@ esac
                 # Skip extra logcat and Binder dumps on a hot return.
                 exec /system/bin/sh $STAGE/return_to_oneui.sh a05-thermal
             fi""")
+    # Keep the optional multi-service snapshots from competing with A05's
+    # boot/thermal handover. The regular capture (when requested) and the
+    # independent read-only temperature and battery monitor are unaffected.
+    anchor = embedded_shell(r'''            if [ -n "$dname" ]; then (
+                SFP=$(pidof surfaceflinger | awk '{print $1}')''')
+    source = replace_once(source, anchor,
+        "\n".join("            " + line for line in embedded_shell(DIAG_GATE).splitlines()) +
+        "\n" + embedded_shell(r'''            if [ -n "$dname" ] && [ "$a05_run_diag" = 1 ]; then (
+                SFP=$(pidof surfaceflinger | awk '{print $1}')'''))
     # Keep full diagnostics when requested, but on a small host avoid
     # forcing a heavyweight WindowManager dump every 30 s.
     anchor = '# 0.5.51 (owner: "Disable all logs when we are talking live"): not with Full session logs off.'
