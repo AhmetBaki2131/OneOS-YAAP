@@ -117,6 +117,7 @@ esac
         self.assertIn("Samsung extension unavailable",probe)
         self.assertIn("System.exit(3)",probe)
         self.assertIn("diagnostic only",probe)
+        self.assertIn('CLASSPATH="$work/runner.dex:/system/framework/services.jar"',runtime.BLOCK)
     def test_deltas(self):
         p=ROOT/"scripts"/"oneui95-policy-delta"
         rows=[r.split() for r in (p/"pins.txt").read_text().splitlines()]

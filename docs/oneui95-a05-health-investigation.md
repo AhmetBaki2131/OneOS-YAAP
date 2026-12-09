@@ -23,9 +23,19 @@ this branch as a boot fix.
 ## Prototype integration
 
 OneOSHealthBridge.java is compiled alongside the capability probe into the signed
-preparation runner when this branch is built. The probe now reads all 13 standard
+preparation runner when this branch is built. The probe now reads 23 standard scalar
 fields using getHealthInfo() and logs their original values, before checking the
 Samsung extension. The existing missing-extension refusal remains mandatory.
 No Samsung callback, Binder registration, fake health flags, shutdown policy
 changes or boot fix are included. JVM fixture tests are separate from device code.
 The dedicated health-bridge workflow is test-only: no APK release or signing.
+
+## Extended standard field audit
+
+The 23 scalar field names and types were cross-checked against the supplied host
+and guest services.jar HealthInfo classes: 16 int, 5 boolean, 1 long, 1 String.
+Four complex fields (diskStats, storageInfos, batteryHealthData and hingeInfos)
+are not exported by this diagnostic, to avoid logging unnecessary nested data.
+The host framework services.jar is added to the diagnostic classpath since the
+health AIDL classes occur there in the supplied A05 files. No guest service or
+HAL callback is substituted. This is still not a BatteryService boot repair.

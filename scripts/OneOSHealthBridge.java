@@ -8,7 +8,9 @@ public final class OneOSHealthBridge {
     private static final String DESCRIPTOR = "android.hardware.health.IHealth";
     private static final String[] INTS = {"batteryLevel", "batteryVoltageMillivolts",
         "batteryTemperatureTenthsCelsius", "batteryCurrentMicroamps", "batteryStatus",
-        "batteryHealth", "batteryChargeCounterUah", "batteryCapacityLevel"};
+        "batteryHealth", "batteryChargeCounterUah", "batteryCapacityLevel",
+        "batteryCurrentAverageMicroamps", "batteryCycleCount", "batteryFullChargeUah", "batteryFullChargeDesignCapacityUah",
+        "maxChargingCurrentMicroamps", "maxChargingVoltageMicrovolts", "chargingState", "chargingPolicy"};
     private static final String[] BOOLS = {"batteryPresent", "chargerAcOnline",
         "chargerUsbOnline", "chargerWirelessOnline", "chargerDockOnline"};
 
@@ -33,6 +35,9 @@ public final class OneOSHealthBridge {
         Map<String,Object> fields = new LinkedHashMap<>();
         for (String key : INTS) fields.put(key, get(info, key, int.class));
         for (String key : BOOLS) fields.put(key, get(info, key, boolean.class));
+        fields.put("batteryChargeTimeToFullNowSeconds", get(info, "batteryChargeTimeToFullNowSeconds", long.class));
+        fields.put("batteryTechnology", get(info, "batteryTechnology", String.class));
+        // No conversion or substitution: INVALID and -1 retain their HAL meaning.
         int level = (Integer) fields.get("batteryLevel");
         if (level < 0 || level > 100) throw new IllegalStateException("Invalid batteryLevel; no snapshot produced");
         return java.util.Collections.unmodifiableMap(fields);

@@ -114,7 +114,7 @@ checkpoint runtime-start
 if [ "$set_id" = oneui95 ]; then
     checkpoint health-capability
     # Do not switch off the working host if the guest requires a missing HAL extension.
-    CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 20 /system/bin/app_process64 -Xmx32m -Djava.io.tmpdir="$work" /system/bin OneOSHealthCapabilityProbe
+    CLASSPATH="$work/runner.dex:/system/framework/services.jar" "$bb" timeout -s TERM 20 /system/bin/app_process64 -Xmx32m -Djava.io.tmpdir="$work" /system/bin OneOSHealthCapabilityProbe
     checkpoint image-read
     # No dexlib, DEX rewriting or large Java heap here.
     CLASSPATH="$work/runner.dex" "$bb" timeout -s TERM 180 /system/bin/app_process64 -Xmx32m -Djava.io.tmpdir="$work" /system/bin OneOSExt4Framework "$stage/system.raw" "$work/stock-framework.jar"
