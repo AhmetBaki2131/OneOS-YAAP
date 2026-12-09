@@ -23,10 +23,11 @@ jobs:
           test -z "$(find /tmp/bridge-prod -path '*/android/*' -print)"
           java -cp /tmp/bridge-prod:/tmp/bridge-test BridgeTest
           # Compile the new subscription only against fixture ABI stubs.
-          # It is deliberately not included in the signed APK build.
+          # Device build also compiles against these stubs but excludes all mock classes.
           mkdir -p /tmp/subscription-test
-          javac --release 11 -cp /tmp/bridge-prod:/tmp/bridge-test -d /tmp/subscription-test scripts/health-bridge-prototype/StandardHealthSubscription.java scripts/health-bridge-prototype/SubscriptionTest.java
+          javac --release 11 -cp /tmp/bridge-prod:/tmp/bridge-test -d /tmp/subscription-test scripts/health-bridge-prototype/StandardHealthSubscription.java scripts/health-bridge-prototype/SubscriptionTest.java scripts/OneOSHealthCallbackProbe.java scripts/health-bridge-prototype/CallbackProbeTest.java
           java -cp /tmp/bridge-prod:/tmp/bridge-test:/tmp/subscription-test SubscriptionTest
+          java -cp /tmp/bridge-prod:/tmp/bridge-test:/tmp/subscription-test CallbackProbeTest
           java -cp /tmp/bridge-prod:/tmp/bridge-test CapabilityFixture present
           for mode in missing wrong dead invalid unavailable; do
             rc=0

@@ -112,6 +112,13 @@ fi
 checkpoint runtime-start
 [ -x /system/bin/app_process64 ] || exit 3
 if [ "$set_id" = oneui95 ]; then
+    checkpoint health-callback-observation
+    # Observe only; the original capability gate remains mandatory below.
+    if CLASSPATH="$work/runner.dex:/system/framework/services.jar" "$bb" timeout -s TERM 20 /system/bin/app_process64 -Xmx32m -Djava.io.tmpdir="$work" /system/bin OneOSHealthCallbackProbe; then
+        echo "A05 health: callback observation completed"
+    else
+        echo "A05 health: callback observation unavailable (diagnostic only)"
+    fi
     checkpoint health-capability
     # Do not switch off the working host if the guest requires a missing HAL extension.
     CLASSPATH="$work/runner.dex:/system/framework/services.jar" "$bb" timeout -s TERM 20 /system/bin/app_process64 -Xmx32m -Djava.io.tmpdir="$work" /system/bin OneOSHealthCapabilityProbe

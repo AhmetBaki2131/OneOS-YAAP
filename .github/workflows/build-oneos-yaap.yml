@@ -2,7 +2,7 @@ name: Build & Publish OriginOS A05 Infinity-X Beta
 
 on:
   push:
-    branches: [ experimental/originos-a05-connectivity, experimental/oneui95-a05-preparation ]
+    branches: [ experimental/originos-a05-connectivity, experimental/oneui95-a05-preparation, experimental/oneui95-a05-health-guard ]
   workflow_dispatch:
     inputs:
       release_notes:
@@ -394,7 +394,7 @@ jobs:
       - name: Upload signed OriginOS test APK
         uses: actions/upload-artifact@v4
         with:
-          name: OneOS-OriginOS-A05-Beta
+          name: ${{ github.ref == 'refs/heads/experimental/oneui95-a05-health-guard' && 'OneOS-A05-Health-Diagnostic-APK' || 'OneOS-OriginOS-A05-Beta' }}
           path: ${{ runner.temp }}/originos-release/
           if-no-files-found: error
 

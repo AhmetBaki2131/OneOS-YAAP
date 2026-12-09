@@ -52,3 +52,16 @@ input, late events, and registration failure. This is a fixture-only build;
 no runtime guest service, real Android callback test, Samsung extra-field
 adaptation, charging changes or boot fix is included. The fail-closed preflight
 and production branch remain unchanged.
+
+## Installable diagnostic build
+
+The health-guard branch now builds a signed OneOS diagnostic APK as a CI artifact
+only, not a release. Before attempting the guest transition, its callback probe
+registers its own standard listener, observes for up to eight seconds, reports
+a real sample if received, and unregisters. A separate process timeout remains.
+Fixture Android ABI declarations are compile-only; CI checks that no Android
+mock definitions enter the device DEX. The original mandatory Health capability
+gate remains unchanged and will refuse the known missing Samsung extension.
+No Samsung callback adapter, guest BatteryService patch, or ROM boot fix is
+provided. Do not use this build as a boot-ready release. Device behavior is
+unverified until a real observation log is obtained.

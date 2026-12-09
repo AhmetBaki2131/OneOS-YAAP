@@ -61,6 +61,11 @@ case "$command" in
     unzip|sha256sum) exec "$command" "$@" ;;
     timeout)
         test "$5" = "-Xmx32m"
+        if [ "$8" = OneOSHealthCallbackProbe ]; then
+            test "$#" = 8
+            echo "fixture callback observation"
+            exit 0
+        fi
         if [ "$8" = OneOSHealthCapabilityProbe ]; then
             test "$#" = 8
             test "${MOCK_HEALTH_MISSING:-0}" = 0 || exit 3

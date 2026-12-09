@@ -8,7 +8,7 @@ import java.util.function.Consumer;
 
 /**
  * Offline prototype of a standard Android Health HAL event subscription.
- * Not wired into BatteryService or included in the APK.
+ * Used by the diagnostic-only preflight; not wired into BatteryService.
  * Interface version/hash were read from the pinned A05 host services.jar.
  * Does not issue update/charging commands or construct Samsung HealthInfo.
  */
