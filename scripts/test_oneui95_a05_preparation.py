@@ -61,6 +61,11 @@ case "$command" in
     unzip|sha256sum) exec "$command" "$@" ;;
     timeout)
         test "$5" = "-Xmx32m"
+        if [ "$8" = OneOSHealthCapabilityProbe ]; then
+            test "$#" = 8
+            test "${MOCK_HEALTH_MISSING:-0}" = 0 || exit 3
+            exit 0
+        fi
         test "$8" = "OneOSExt4Framework"
         test "$#" = 10
         test "${MOCK_KILL:-0}" = 0 || exit 137
@@ -68,7 +73,7 @@ case "$command" in
     *) exit 9 ;;
 esac
 """
-        for mode in ("ok","bad-services","bad-stock","killed"):
+        for mode in ("ok","bad-services","bad-stock","killed","missing-health"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 d=Path(tmp);stage=d/"stage";work=d/"work";stage.mkdir();work.mkdir()
                 bb=d/"bb";bb.write_text(bb_code);bb.chmod(0o700)
@@ -88,12 +93,17 @@ esac
                     z.writestr("ready/oneui95/libcameracompatbilityinfo.so",info)
                 result=subprocess.run(["bash","-s","--",str(bb),str(stage),str(work),"oneui95"],
                                       input=script,text=True,capture_output=True,
-                                      env={**os.environ,"MOCK_KILL":"1" if mode=="killed" else "0"})
+                                      env={**os.environ,"MOCK_KILL":"1" if mode=="killed" else "0",
+                                           "MOCK_HEALTH_MISSING":"1" if mode=="missing-health" else "0"})
                 self.assertEqual(result.returncode==0,mode=="ok",result.stdout+result.stderr)
                 self.assertEqual((work/"replay.step").read_text().strip()=="complete",mode=="ok")
                 if mode=="ok":
                     self.assertEqual((work/"services.jar").read_bytes(),sv)
                     self.assertEqual((work/"stock.sha").read_text().strip(),stock)
+                    self.assertFalse((work/"stock-framework.jar").exists())
+                if mode=="missing-health":
+                    self.assertEqual(result.returncode,3)
+                    self.assertEqual((work/"replay.step").read_text().strip(),"health-capability")
                     self.assertFalse((work/"stock-framework.jar").exists())
                 if mode=="killed":
                     self.assertEqual(result.returncode,137)

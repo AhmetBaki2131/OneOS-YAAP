@@ -33,6 +33,7 @@ CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
 javac -cp "$CP" -d "$WORK/classes" "$WORK/src/"*.java
 # Only the small ext4 reader runs on the device. DEX replay stays in CI.
 javac --release 11 -d "$WORK/tool" "$WORK/src/OneOSExt4Framework.java"
+javac --release 11 -d "$WORK/tool" "$HERE/OneOSHealthCapabilityProbe.java"
 "$SDK/build-tools/36.0.0/d8" --min-api 35 --output "$WORK/dex" $(find "$WORK/tool" -name '*.class' | sort)
 test "$(stat -c %s "$WORK/dex/classes.dex")" -lt 65536
 test "$(find "$WORK/dex" -name 'classes*.dex' | wc -l)" -eq 1
