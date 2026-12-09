@@ -1,0 +1,39 @@
+name: OneOS Health Bridge offline audit
+on:
+  push:
+    branches: [experimental/oneui95-a05-health-guard]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and test read-only Health Bridge (no Android services)
+        run: |
+          set -eu
+          mkdir -p /tmp/bridge-prod /tmp/bridge-test
+          javac --release 11 -d /tmp/bridge-prod scripts/OneOSHealthBridge.java scripts/OneOSHealthCapabilityProbe.java
+          javac --release 11 -cp /tmp/bridge-prod -d /tmp/bridge-test $(find scripts/health-bridge-tests -name '*.java')
+          test -z "$(find /tmp/bridge-prod -path '*/android/*' -print)"
+          java -cp /tmp/bridge-prod:/tmp/bridge-test BridgeTest
+          java -cp /tmp/bridge-prod:/tmp/bridge-test CapabilityFixture present
+          for mode in missing wrong dead invalid unavailable; do
+            rc=0
+            java -cp /tmp/bridge-prod:/tmp/bridge-test CapabilityFixture "$mode" > /tmp/health.log 2>&1 || rc=$?
+            test "$rc" = 3
+            case "$mode" in
+              missing|wrong|dead)
+                grep -F 'OneOSHealthBridge: batteryLevel=42' /tmp/health.log
+                grep -F 'Samsung extension unavailable' /tmp/health.log ;;
+            esac
+          done
+      - name: Check preparation script and fixtures
+        run: |
+          bash -n scripts/build_oneui95_a05_policy.sh
+          python3 -m unittest discover -s scripts -p test_oneui95_a05_preparation.py -v

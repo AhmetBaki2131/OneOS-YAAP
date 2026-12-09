@@ -14,6 +14,11 @@ public final class OneOSHealthCapabilityProbe {
             if (health == null || !STANDARD.equals(descriptor.invoke(health)) || !Boolean.TRUE.equals(ping.invoke(health))) {
                 System.err.println("A05 health: standard Health service unavailable"); System.exit(3); return;
             }
+            // Report a fresh read-only snapshot before checking the missing extension.
+            // Never use this snapshot as a substitute for BatteryService callbacks.
+            java.util.Map<String,Object> snapshot = OneOSHealthBridge.read();
+            System.out.println("OneOSHealthBridge: standard HealthInfo snapshot verified (" + snapshot.size() + " fields); diagnostic only");
+            snapshot.forEach((key,value) -> System.out.println("OneOSHealthBridge: " + key + "=" + value));
             Object extension = binder.getMethod("getExtension").invoke(health);
             if (extension == null || !SAMSUNG.equals(descriptor.invoke(extension)) || !Boolean.TRUE.equals(ping.invoke(extension))) {
                 System.err.println("A05 health: Samsung extension unavailable; standard callback adaptation required"); System.exit(3); return;

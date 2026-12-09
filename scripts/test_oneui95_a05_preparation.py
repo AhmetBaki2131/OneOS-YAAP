@@ -108,6 +108,15 @@ esac
                 if mode=="killed":
                     self.assertEqual(result.returncode,137)
                     self.assertIn("image-read",(work/"replay.step").read_text())
+    def test_health_bridge_is_compiled_before_extension_check(self):
+        scripts=ROOT/"scripts"
+        build=(scripts/"build_oneui95_a05_policy.sh").read_text()
+        probe=(scripts/"OneOSHealthCapabilityProbe.java").read_text()
+        self.assertIn('"$HERE/OneOSHealthBridge.java"',build)
+        self.assertLess(probe.index("OneOSHealthBridge.read()"),probe.index('getMethod("getExtension")'))
+        self.assertIn("Samsung extension unavailable",probe)
+        self.assertIn("System.exit(3)",probe)
+        self.assertIn("diagnostic only",probe)
     def test_deltas(self):
         p=ROOT/"scripts"/"oneui95-policy-delta"
         rows=[r.split() for r in (p/"pins.txt").read_text().splitlines()]

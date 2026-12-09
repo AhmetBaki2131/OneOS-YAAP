@@ -19,3 +19,13 @@ mock cases (present, missing, no extension, wrong descriptor, dead extension).
 Android ART, SELinux access, full ABI and actual charging behavior remain untested.
 The production experimental branch and releases are unchanged. Do not publish
 this branch as a boot fix.
+
+## Prototype integration
+
+OneOSHealthBridge.java is compiled alongside the capability probe into the signed
+preparation runner when this branch is built. The probe now reads all 13 standard
+fields using getHealthInfo() and logs their original values, before checking the
+Samsung extension. The existing missing-extension refusal remains mandatory.
+No Samsung callback, Binder registration, fake health flags, shutdown policy
+changes or boot fix are included. JVM fixture tests are separate from device code.
+The dedicated health-bridge workflow is test-only: no APK release or signing.
