@@ -18,7 +18,7 @@ public final class StandardHealthSubscription implements AutoCloseable {
     private boolean active = true;
     private final IHealthInfoCallback callback;
 
-    private StandardHealthSubscription(IHealth service, Consumer<Map<String,Object>> sink,
+    private StandardHealthSubscription(IHealth service, Consumer<HealthInfo> sink,
                                        Consumer<Exception> errors) {
         this.service = Objects.requireNonNull(service);
         Objects.requireNonNull(sink);
@@ -32,7 +32,8 @@ public final class StandardHealthSubscription implements AutoCloseable {
                 synchronized (gate) {
                     if (!active) return;
                     try {
-                        sink.accept(OneOSHealthBridge.snapshot(info));
+                        OneOSHealthBridge.snapshot(info); // validation only; never reconstruct HealthInfo
+                        sink.accept(info); // synchronously forward the original HAL event
                     } catch (ReflectiveOperationException | RuntimeException e) {
                         // Report invalid or inaccessible data, never replace it.
                         errors.accept(e);
@@ -44,6 +45,23 @@ public final class StandardHealthSubscription implements AutoCloseable {
 
     public static StandardHealthSubscription open(IHealth service,
              Consumer<Map<String,Object>> sink, Consumer<Exception> errors) throws RemoteException {
+        Objects.requireNonNull(sink);
+        return openRaw(service, info -> {
+            try {
+                sink.accept(OneOSHealthBridge.snapshot(info));
+            } catch (ReflectiveOperationException e) {
+                errors.accept(e);
+            }
+        }, errors);
+    }
+
+    /**
+     * Synchronous, read-only consumer of the complete original HealthInfo.
+     * The consumer must not mutate or retain the mutable event object.
+     * This is a standard HAL callback API, not a replacement BatteryService.
+     */
+    public static StandardHealthSubscription openRaw(IHealth service,
+             Consumer<HealthInfo> sink, Consumer<Exception> errors) throws RemoteException {
         StandardHealthSubscription s = new StandardHealthSubscription(service, sink, errors);
         try {
             service.registerCallback(s.callback);

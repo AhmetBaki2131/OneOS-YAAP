@@ -35,6 +35,25 @@ public final class SubscriptionTest {
         check(errors.size()==2 && events.size()==2,"missing input produces error");
         s.close();s.close();h.send(20,-1000);
         check(h.unregistrations==1 && events.size()==2,"unregister once and ignore late events");
+        Hal raw=new Hal();
+        int[] rawCount={0};
+        DiskStats[] disk=new DiskStats[]{new DiskStats()};
+        StorageInfo[] storage=new StorageInfo[]{new StorageInfo()};
+        BatteryHealthData batteryHealthData=new BatteryHealthData();
+        HingeInfo[] hinge=new HingeInfo[]{new HingeInfo()};
+        raw.data.diskStats=disk; raw.data.storageInfos=storage;
+        raw.data.batteryHealthData=batteryHealthData; raw.data.hingeInfos=hinge;
+        try(StandardHealthSubscription full=StandardHealthSubscription.openRaw(raw,info -> {
+            check(info==raw.data && info.diskStats==disk && info.storageInfos==storage
+                && info.batteryHealthData==batteryHealthData && info.hingeInfos==hinge,
+                "original full HealthInfo delivered synchronously without field reconstruction");
+            rawCount[0]++;
+        },errors::add)){
+            raw.send(51,-642000);
+            raw.send(101,0);
+            check(rawCount[0]==1,"invalid event rejected in raw mode");
+        }
+        check(raw.unregistrations==1,"raw callback unregisters");
         Hal bad=new Hal();bad.rejectRegistration=true;
         try { StandardHealthSubscription.open(bad,events::add,errors::add);throw new AssertionError("expected failure"); }
         catch(RemoteException expected){check(bad.unregistrations==1,"registration failure cleanup");}

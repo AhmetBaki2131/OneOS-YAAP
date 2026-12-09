@@ -83,3 +83,18 @@ remain unavailable. The mandatory Health capability and thermal gates remain.
 The original stock A05 Samsung Health HAL implementation is needed to verify
 which kernel fields and enum domains populate SehHealthInfo, including all
 additional flags. No guest BatteryService adaptation or boot fix is shipped.
+
+## Full standard callback integration primitive (source-only branch)
+
+The supplied OneUI95 services.jar defines a standard HealthInfo with 27
+instance fields, including diskStats, storageInfos, batteryHealthData and
+hingeInfos. The previous scalar snapshot omitted those four complex fields.
+The new openRaw() callback primitive forwards the original HealthInfo object
+synchronously after validation, without reconstructing it or synthesizing any
+Samsung fields. Consumers must treat the original event as read-only and not
+retain it. The fixture tests verify identity and preservation of all four
+complex fields, invalid-event rejection and unregistration. Empty fixture
+classes are compile/test only and not device implementations. Existing map
+consumer remains supported. This branch is intentionally not included in the
+APK build trigger. No Samsung BatteryService wiring, mandatory gate changes,
+service replacement, or device boot validation is included.

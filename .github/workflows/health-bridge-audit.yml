@@ -1,7 +1,7 @@
 name: OneOS Health Bridge offline audit
 on:
   push:
-    branches: [experimental/oneui95-a05-health-guard]
+    branches: [experimental/oneui95-a05-health-guard, experimental/oneui95-a05-health-integration]
   workflow_dispatch:
 permissions:
   contents: read
