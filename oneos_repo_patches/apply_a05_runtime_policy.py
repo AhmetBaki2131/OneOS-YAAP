@@ -41,6 +41,10 @@ a05-f|a05-m)
                     [ "$(a05_sha "$STAGE/samsung.lifeguard_payload.img")" = a34476a1ddd596b3fc070be118b3bc3736100ab7f9ae9b671b07d8cae70f168d ] &&
                     awk '$2 == "samsung.lifeguard_payload.img" {f=1} END {exit !f}' "$SUMS" ||
                     refuse "A05 policy: missing verified One UI 9.5 LifeGuard; prepare again"
+                [ -f "$STAGE/samsung.media.imagecodec.system_payload.img" ] && [ ! -L "$STAGE/samsung.media.imagecodec.system_payload.img" ] &&
+                    [ "$(a05_sha "$STAGE/samsung.media.imagecodec.system_payload.img")" = 4bfedaacd58cc8eb3d11d99fdc3995a703bd1dd7c4a07517e956297af394ddbe ] &&
+                    awk '$2 == "samsung.media.imagecodec.system_payload.img" {f=1} END {exit !f}' "$SUMS" ||
+                    refuse "A05 policy: missing verified One UI 9.5 ImageCodec; prepare again"
                 [ "$(a05_sha "$STAGE/framework_patched.jar")" = 6e1fd904e961bc3d93b6b7890d20c7ca287dfbec9858de2217104b1dc586fbab ] ||
                     refuse "A05 policy: unreviewed One UI 9.5 framework guard"
                 a05_sv_guard=$(awk '$2=="services_patched.jar" {print $1}' "$STAGE/guards.txt")
@@ -210,26 +214,27 @@ def transform(root):
 
     # Exact Samsung donor module needed by SystemServiceRegistry and system_server.
     life_hash="a34476a1ddd596b3fc070be118b3bc3736100ab7f9ae9b671b07d8cae70f168d"
+    codec_hash="4bfedaacd58cc8eb3d11d99fdc3995a703bd1dd7c4a07517e956297af394ddbe"
     # Keep root's exact staged file allowlist aligned with PackageSets.ONEUI95.
     # Fold8 and Android 16 have separate lists, and do not inherit this addition.
     edit(rootsh,'oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar" ;;',
-         'oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar samsung.lifeguard_payload.img" ;;')
+         'oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar samsung.lifeguard_payload.img samsung.media.imagecodec.system_payload.img" ;;')
     modelset="app-android/core/model/src/main/kotlin/com/fahadali/oneos/core/model/PackageSets.kt"
     modeltest="app-android/core/model/src/test/kotlin/com/fahadali/oneos/core/model/PackageSetsTest.kt"
-    edit(modelset,'    val ONEUI95 = PackageSet(', '    private val LIFEGUARD95 = PackageFile("samsung.lifeguard_payload.img", FileRole.APEX_PAYLOAD)\n\n    val ONEUI95 = PackageSet(')
-    edit(modelset,'+ CAM95_FW + SHELL95,','+ CAM95_FW + SHELL95 + LIFEGUARD95,')
-    edit(modelset,'+ 58981151L + 372_736L,','+ 58981151L + 372_736L + 274_432L,')
-    edit(modelset,'(ONEUI95.files - CAM95_FW.toSet()),','(ONEUI95.files - CAM95_FW.toSet() - LIFEGUARD95),')
-    edit(modelset,'ONEUI95.approxBytes + 333_304_867L','ONEUI95.approxBytes - 274_432L + 333_304_867L')
-    edit(modelset,'(ONEUI95.files - CAM95_FW.toSet() - SHELL95)','(ONEUI95.files - CAM95_FW.toSet() - SHELL95 - LIFEGUARD95)')
-    edit(modelset,'ONEUI95.approxBytes - 372_736L','ONEUI95.approxBytes - 274_432L - 372_736L')
-    edit(modeltest,'assertEquals(41, oneui.files.size)','assertEquals(42, oneui.files.size)')
-    edit(modeltest,'assertEquals(23, oneui.files.count { it.role == FileRole.APEX_PAYLOAD })','assertEquals(24, oneui.files.count { it.role == FileRole.APEX_PAYLOAD })\n        assertEquals(FileRole.APEX_PAYLOAD, oneui.file("samsung.lifeguard_payload.img")?.role)')
+    edit(modelset,'    val ONEUI95 = PackageSet(', '    private val LIFEGUARD95 = PackageFile("samsung.lifeguard_payload.img", FileRole.APEX_PAYLOAD)\n    private val IMAGECODEC95 = PackageFile("samsung.media.imagecodec.system_payload.img", FileRole.APEX_PAYLOAD)\n\n    val ONEUI95 = PackageSet(')
+    edit(modelset,'+ CAM95_FW + SHELL95,','+ CAM95_FW + SHELL95 + LIFEGUARD95 + IMAGECODEC95,')
+    edit(modelset,'+ 58981151L + 372_736L,','+ 58981151L + 372_736L + 274_432L + 13_148_160L,')
+    edit(modelset,'(ONEUI95.files - CAM95_FW.toSet()),','(ONEUI95.files - CAM95_FW.toSet() - LIFEGUARD95 - IMAGECODEC95),')
+    edit(modelset,'ONEUI95.approxBytes + 333_304_867L','ONEUI95.approxBytes - 274_432L - 13_148_160L + 333_304_867L')
+    edit(modelset,'(ONEUI95.files - CAM95_FW.toSet() - SHELL95)','(ONEUI95.files - CAM95_FW.toSet() - SHELL95 - LIFEGUARD95 - IMAGECODEC95)')
+    edit(modelset,'ONEUI95.approxBytes - 372_736L','ONEUI95.approxBytes - 274_432L - 13_148_160L - 372_736L')
+    edit(modeltest,'assertEquals(41, oneui.files.size)','assertEquals(43, oneui.files.size)')
+    edit(modeltest,'assertEquals(23, oneui.files.count { it.role == FileRole.APEX_PAYLOAD })','assertEquals(25, oneui.files.count { it.role == FileRole.APEX_PAYLOAD })\n        assertEquals(FileRole.APEX_PAYLOAD, oneui.file("samsung.lifeguard_payload.img")?.role)\n        assertEquals(FileRole.APEX_PAYLOAD, oneui.file("samsung.media.imagecodec.system_payload.img")?.role)')
     for manifest in ("app-android/packages/oneui95.sha256","app-android/core/model/src/test/resources/packages/oneui95.sha256"):
         p=root/manifest
         source=p.read_text()
         if "samsung.lifeguard_payload.img" in source: raise ValueError("duplicate LifeGuard manifest entry")
-        changes[p]=source.rstrip()+"\n"+life_hash+"  samsung.lifeguard_payload.img\n"
+        changes[p]=source.rstrip()+"\n"+life_hash+"  samsung.lifeguard_payload.img\n"+codec_hash+"  samsung.media.imagecodec.system_payload.img\n"
     edit(prepare,"# One UI guests: One UI's carrier configuration",
          '''# A05 One UI 9.5 requires the exact donor LifeGuard APEX, not a fake initializer.
 case "${ONEOS_PROFILE:-}" in
@@ -245,6 +250,14 @@ case "${ONEOS_PROFILE:-}" in
                 grep -q "^com.samsung.android.lifeguard " "$STAGE/payload_loops" ||
                 { echo "ERROR: A05 verified LifeGuard module not mounted"; exit 3; }
             echo "A05 One UI 9.5: exact LifeGuard APEX staged"
+            # The donor libsimba.media.samsung.so requires this system APEX.
+            [ -f "$STAGE/samsung.media.imagecodec.system_payload.img" ] || exit 3
+            mount_payload samsung.media.imagecodec.system com.samsung.android.media.imagecodec.system || exit 3
+            codec="$ROOTFS/apex/com.samsung.android.media.imagecodec.system"
+            [ -r "$codec/lib64/libimagecodec.media.quram.so" ] &&
+                grep -q "^com.samsung.android.media.imagecodec.system " "$STAGE/payload_loops" ||
+                { echo "ERROR: A05 verified ImageCodec module not mounted"; exit 3; }
+            echo "A05 One UI 9.5: exact ImageCodec APEX staged"
         fi ;;
 esac
 # One UI guests: One UI's carrier configuration''')
@@ -269,6 +282,30 @@ if [ "${A05_RUNTIME_POLICY_READY:-0}" = 1 ] && [ "${A05_RUNTIME_POLICY_SET:-}" =
     echo "A05 One UI 9.5: verified native camera ABI mounted"
 fi
 # 0.5.45 (Tab S9 FE+''')
+    edit(prepare,"# Wi-Fi (run 41): Pixel's wifi module uses the mainline supplicant",r'''# A05 One UI 9.5: resolve the donor ImageCodec from the guest's system
+# default namespace. Retain the host's APEX namespaces and normal search order.
+if [ "$A05_RUNTIME_POLICY_READY" = 1 ] && [ "$A05_RUNTIME_POLICY_SET" = oneui95 ]; then
+    codec_path=/apex/com.samsung.android.media.imagecodec.system/lib64
+    [ -r "$ROOTFS$codec_path/libimagecodec.media.quram.so" ] && [ -f "$GLD" ] || exit 3
+    $BB mount --make-rprivate "$ROOTFS/linkerconfig" || exit 3
+    codec_cfg="$STAGE/ld.config.oneui95-codec.txt"
+    [ ! -L "$codec_cfg" ] || exit 3
+    $BB awk -v dir="$codec_path" '
+        /^\[[^]]+\]$/ { in_system = ($0 == "[system]") }
+        in_system && /^namespace\.default\.search\.paths[[:space:]]*=/ {
+            if (index($0,dir)==0) $0=$0 ":" dir
+            count++
+        }
+        { print }
+        END { if (count!=1) exit 3 }
+    ' "$GLD" > "$codec_cfg" || { echo "ERROR: A05 ImageCodec system linker search path absent"; exit 3; }
+    chmod 644 "$codec_cfg" || exit 3
+    /system/bin/chcon "$(ls -Z "$GLD" | $BB awk '{print $1}')" "$codec_cfg" || exit 3
+    $BB mount --bind "$codec_cfg" "$GLD" || exit 3
+    [ "$(stat -c %d:%i "$GLD")" = "$(stat -c %d:%i "$codec_cfg")" ] || exit 3
+    echo "A05 One UI 9.5: ImageCodec guest system linker path added"
+fi
+'''+"# Wi-Fi (run 41): Pixel's wifi module uses the mainline supplicant")
     start="switcher/assets/guest_start.sh"
     edit(start,'# OneOS: every guest process, not just zygote, needs the guest class paths:',
          '''# A05 One UI 9.5: require real donor class paths before zygote, instead of crashing Android.

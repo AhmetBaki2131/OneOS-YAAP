@@ -145,7 +145,7 @@ java() {
     def test_lifeguard_root_allowlist_matches_base_set(self):
         source=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
         old='oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar" ;;'
-        new='oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar samsung.lifeguard_payload.img" ;;'
+        new='oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar samsung.lifeguard_payload.img samsung.media.imagecodec.system_payload.img" ;;'
         self.assertIn("edit(rootsh,"+repr(old)+",",source)
         self.assertIn(repr(new),source)
         root=ROOT/"OneOS-source/app-android/app/src/full/assets/root/oneos_root.sh"
@@ -161,6 +161,30 @@ java() {
         s=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
         for proof in ('mount_payload samsung.lifeguard com.samsung.android.lifeguard','framework-lifeguard.jar','service-lifeguard.jar','bootclasspath.pb','systemserverclasspath.pb','LIFEGUARD95','- LIFEGUARD95'):
             self.assertIn(proof,s)
+    def test_imagecodec_manifest_and_guest_linker(self):
+        source=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
+        self.assertIn("4bfedaacd58cc8eb3d11d99fdc3995a703bd1dd7c4a07517e956297af394ddbe",runtime.BLOCK)
+        self.assertIn("samsung.media.imagecodec.system_payload.img",runtime.BLOCK)
+        self.assertIn("mount_payload samsung.media.imagecodec.system com.samsung.android.media.imagecodec.system",source)
+        self.assertIn("libimagecodec.media.quram.so",source)
+        self.assertIn("IMAGECODEC95",source)
+        self.assertIn("- LIFEGUARD95 - IMAGECODEC95",source)
+        self.assertIn('mount --make-rprivate "$ROOTFS/linkerconfig"',source)
+        self.assertIn('namespace\\.default\\.search\\.paths',source)
+        self.assertIn('in_system = ($0 == "[system]")',source)
+    def test_imagecodec_linker_fixture(self):
+        if not shutil.which("awk"):
+            self.skipTest("awk unavailable")
+        source=(ROOT/"oneos_repo_patches"/"apply_a05_runtime_policy.py").read_text()
+        program=source.split('$BB awk -v dir="$codec_path" \'\n',1)[1].split("\n    ' \"$GLD\"",1)[0]
+        path="/apex/com.samsung.android.media.imagecodec.system/lib64"
+        fixture="[system]\nnamespace.default.search.paths = /system/lib64\n[vendor]\nnamespace.default.search.paths = /vendor/lib64\n"
+        result=subprocess.run(["awk","-v","dir="+path,program],input=fixture,text=True,capture_output=True,check=True)
+        self.assertEqual(result.stdout,fixture.replace("/system/lib64","/system/lib64:"+path))
+        repeat=subprocess.run(["awk","-v","dir="+path,program],input=result.stdout,text=True,capture_output=True,check=True)
+        self.assertEqual(repeat.stdout,result.stdout)
+        missing=subprocess.run(["awk","-v","dir="+path,program],input="[vendor]\nnamespace.default.search.paths = /vendor/lib64\n",text=True,capture_output=True)
+        self.assertNotEqual(missing.returncode,0)
     def test_build_not_launch(self):
         s=(ROOT/"scripts"/"build_oneui95_a05_policy.sh").read_text()
         self.assertIn('OneUi95AbiCheck',s)
