@@ -33,7 +33,7 @@ CP="$WORK/classes:$(find "$WORK/deps" -name '*.jar' | sort | paste -sd:)"
 javac -cp "$CP" -d "$WORK/classes" "$WORK/src/"*.java
 # Only the small ext4 reader and read-only Health HAL diagnostic run on the device. DEX replay stays in CI.
 javac --release 11 -d "$WORK/tool" "$WORK/src/OneOSExt4Framework.java"
-javac --release 11 -d "$WORK/tool" "$HERE/OneOSHealthCapabilityProbe.java" "$HERE/OneOSHealthBridge.java"
+javac --release 11 -d "$WORK/tool" "$HERE/OneOSHealthCapabilityProbe.java" "$HERE/OneOSHealthBridge.java" "$HERE/A05HealthKernelObservation.java"
 # Use fixture ABI declarations solely as compile-time stubs, never as DEX inputs.
 mkdir -p "$WORK/health-stubs"
 javac --release 11 -d "$WORK/health-stubs" $(find "$HERE/health-bridge-tests/android" -name '*.java' | sort)

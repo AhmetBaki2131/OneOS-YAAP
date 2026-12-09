@@ -65,3 +65,21 @@ gate remains unchanged and will refuse the known missing Samsung extension.
 No Samsung callback adapter, guest BatteryService patch, or ROM boot fix is
 provided. Do not use this build as a boot-ready release. Device behavior is
 unverified until a real observation log is obtained.
+
+## N28 kernel observation and enum provenance
+
+Source: samsung-a05m/android_kernel_samsung_a05m-device_modules, lineage-24.0,
+`drivers/power/supply/mtk-battery-manager.c` (blob e0d318d62eae7d76d9d16c87bf0f8fba09f8417a),
+`mtk_charger.h` and `mtk_battery.h`. The reported device exposes the N28
+battery attributes. The read-only kernel observation collects eleven battery
+attributes and OTG online status, separately interpreting only the verified
+N28 cable and adapter enum labels. Code 1 is NONE in the cable enum and
+NO_ADAPTER in the adapter enum. The new_charge_type string is not evidence
+of charging; its source derives Fast/Slow from battery current. Source
+revision is not proven identical to the installed kernel. These observations
+are not a verified Samsung HAL ABI mapping. Raw event masks, raw voltage and
+signed current are logged without conversion. Missing or malformed values
+remain unavailable. The mandatory Health capability and thermal gates remain.
+The original stock A05 Samsung Health HAL implementation is needed to verify
+which kernel fields and enum domains populate SehHealthInfo, including all
+additional flags. No guest BatteryService adaptation or boot fix is shipped.

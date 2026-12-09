@@ -38,6 +38,7 @@ public final class OneOSHealthCallbackProbe {
                 System.exit(3);
             }
             System.out.println("OneOSHealthCallback: valid event received; listener unregistered");
+            A05HealthKernelObservation.log();
         } catch (Exception | LinkageError ex) {
             System.err.println("OneOSHealthCallback: observation failed: " + ex.getClass().getSimpleName());
             System.exit(3);

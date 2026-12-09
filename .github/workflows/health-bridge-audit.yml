@@ -18,10 +18,11 @@ jobs:
         run: |
           set -eu
           mkdir -p /tmp/bridge-prod /tmp/bridge-test
-          javac --release 11 -d /tmp/bridge-prod scripts/OneOSHealthBridge.java scripts/OneOSHealthCapabilityProbe.java
+          javac --release 11 -d /tmp/bridge-prod scripts/OneOSHealthBridge.java scripts/OneOSHealthCapabilityProbe.java scripts/A05HealthKernelObservation.java
           javac --release 11 -cp /tmp/bridge-prod -d /tmp/bridge-test $(find scripts/health-bridge-tests -name '*.java')
           test -z "$(find /tmp/bridge-prod -path '*/android/*' -print)"
           java -cp /tmp/bridge-prod:/tmp/bridge-test BridgeTest
+          java -cp /tmp/bridge-prod:/tmp/bridge-test A05HealthKernelObservationTest
           # Compile the new subscription only against fixture ABI stubs.
           # Device build also compiles against these stubs but excludes all mock classes.
           mkdir -p /tmp/subscription-test
