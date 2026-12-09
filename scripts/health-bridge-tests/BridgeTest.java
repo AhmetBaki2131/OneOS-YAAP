@@ -5,6 +5,8 @@ public class BridgeTest {
     static class Mock implements IBinder,IHealth {
         boolean alive=true; String descriptor="android.hardware.health.IHealth"; HealthInfo data=new HealthInfo(); boolean fail;
         IBinder extension;
+        public void registerCallback(IHealthInfoCallback c) throws RemoteException { throw new UnsupportedOperationException(); }
+        public void unregisterCallback(IHealthInfoCallback c) throws RemoteException { throw new UnsupportedOperationException(); }
         public boolean pingBinder(){return alive;} public String getInterfaceDescriptor(){return descriptor;}
         public IBinder getExtension(){return extension;}
         public HealthInfo getHealthInfo(){if(fail)throw new IllegalStateException("dead");return data;}

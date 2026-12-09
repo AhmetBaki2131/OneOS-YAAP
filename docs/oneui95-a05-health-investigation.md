@@ -39,3 +39,16 @@ are not exported by this diagnostic, to avoid logging unnecessary nested data.
 The host framework services.jar is added to the diagnostic classpath since the
 health AIDL classes occur there in the supplied A05 files. No guest service or
 HAL callback is substituted. This is still not a BatteryService boot repair.
+
+## Standard HAL callback prototype
+
+The host HealthRegCallbackAidl$HalInfoCallback implements the standard
+IHealthInfoCallback ABI, version 5 and hash
+33ada6818419126ab45a0ca13d57ffa3cc59a2dd, from the pinned host services.jar.
+The new offline StandardHealthSubscription subscribes to that interface,
+validates each event with the existing 23-field snapshot reader, and removes
+its own callback on close. Tests exercise repeated events, invalid/missing
+input, late events, and registration failure. This is a fixture-only build;
+no runtime guest service, real Android callback test, Samsung extra-field
+adaptation, charging changes or boot fix is included. The fail-closed preflight
+and production branch remain unchanged.
